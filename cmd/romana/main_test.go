@@ -4,8 +4,12 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"io"
+	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -72,6 +76,43 @@ func TestCautaText(t *testing.T) {
 	out, _, cod = rul(t, "", "cauta", "--db", db, "--offline", "degivra")
 	if cod != 0 || !strings.Contains(out, "notă: DOOM 3 nu atestă „degivra”") || !strings.Contains(out, "„dejivra”") {
 		t.Fatalf("cod %d, ieșire %q", cod, out)
+	}
+}
+
+func TestCautaCuvantFaraSensuri(t *testing.T) {
+	db := bazaDeProba(t)
+	args := []string{"cauta", "caz-limită", "--json", "--db", db, "--offline"}
+	simplu, errOut, cod := rul(t, "", args...)
+	if cod != 0 {
+		t.Fatalf("căutarea obișnuită: cod %d: %s", cod, errOut)
+	}
+	cuSensuri, errOut, cod := rul(t, "", append(args, "--sensuri")...)
+	if cod != 0 {
+		t.Fatalf("căutarea cu sensuri: cod %d: %s", cod, errOut)
+	}
+	if cuSensuri != simplu {
+		t.Fatalf("lema fără sensuri a dat alt răspuns: %s", cuSensuri)
+	}
+}
+
+func TestCautaSensuri(t *testing.T) {
+	db := bazaDeProba(t)
+	args := []string{"cauta", "case", "--db", db, "--offline"}
+	out, errOut, cod := rul(t, "", append(args, "--sensuri")...)
+	if cod != 0 {
+		t.Fatalf("cod %d: %s", cod, errOut)
+	}
+	for _, asteptat := range []string{"Sensuri pentru „casă”", "Loc construit pentru a adăposti oameni.", "Încăpere pentru odihnă.", "a vroi"} {
+		if !strings.Contains(out, asteptat) {
+			t.Errorf("lipsește %q: %s", asteptat, out)
+		}
+	}
+	for _, optiune := range [][]string{{"--json"}, {"--json", "--sensuri"}} {
+		out, errOut, cod := rul(t, "", append(args, optiune...)...)
+		cuSensuri := len(optiune) == 2
+		if cod != 0 || strings.Contains(out, `"sensuri":`) != cuSensuri || strings.Contains(out, "SENS-MIXT-RESTRICTIONAT") {
+			t.Errorf("%v: cod %d, stdout %q, stderr %q", optiune, cod, out, errOut)
+		}
 	}
 }
 
@@ -161,6 +202,99 @@ func TestImportFisier(t *testing.T) {
 		t.Fatal(err)
 	}
 	d.Close()
+}
+
+type transportInterzis struct{ t *testing.T }
+
+func (tr transportInterzis) RoundTrip(req *http.Request) (*http.Response, error) {
+	tr.t.Errorf("exportul public a încercat o cerere HTTP: %s %s", req.Method, req.URL)
+	return nil, errors.New("cerere HTTP neașteptată")
+}
+
+func TestExportPublicFaraRetea(t *testing.T) {
+	t.Setenv("ROMANA_FARA_RETEA", "")
+	t.Setenv("HOME", t.TempDir())
+	transportVechi := http.DefaultTransport
+	http.DefaultTransport = transportInterzis{t: t}
+	t.Cleanup(func() { http.DefaultTransport = transportVechi })
+	l := lansari(t)
+	sursa := bazaDeProba(t)
+	t.Setenv("ROMANA_DEX", sursa)
+	veche := time.Unix(1, 0)
+	if err := os.Chtimes(sursa, veche, veche); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, caz := range []struct {
+		nume    string
+		optiuni []string
+	}{
+		{"cu --offline", []string{"--db", sursa, "--offline"}},
+		{"fără --offline", []string{"--db", sursa}},
+		{"calea din ROMANA_DEX", nil},
+	} {
+		t.Run(caz.nume, func(t *testing.T) {
+			destinatie := filepath.Join(t.TempDir(), "public.sqlite")
+			args := append([]string{"export-public", destinatie}, caz.optiuni...)
+			var out, errOut bytes.Buffer
+			cod := ruleaza(t.Context(), args, strings.NewReader(""), &out, &errOut)
+			if cod != 0 || !strings.Contains(out.String(), destinatie) || !strings.Contains(out.String(), "3 definiții") {
+				t.Fatalf("cod %d, stdout %q, stderr %q", cod, out.String(), errOut.String())
+			}
+			u := url.URL{Scheme: "file", Path: destinatie, RawQuery: "mode=ro"}
+			d, err := sql.Open("sqlite", u.String())
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer d.Close()
+			var n int
+			if err := d.QueryRowContext(t.Context(), "SELECT count(*) FROM definition").Scan(&n); err != nil || n != 3 {
+				t.Fatalf("definiții în baza exportată: %d, %v", n, err)
+			}
+		})
+	}
+	t.Run("sursă lipsă", func(t *testing.T) {
+		dir := t.TempDir()
+		sursa := filepath.Join(dir, "lipsa.sqlite")
+		destinatie := filepath.Join(dir, "public.sqlite")
+		var out, errOut bytes.Buffer
+		cod := ruleaza(t.Context(), []string{"export-public", destinatie, "--db", sursa}, strings.NewReader(""), &out, &errOut)
+		if cod != 1 || out.Len() != 0 || errOut.Len() == 0 {
+			t.Fatalf("cod %d, stdout %q, stderr %q", cod, out.String(), errOut.String())
+		}
+		if _, err := os.Stat(destinatie); !os.IsNotExist(err) {
+			t.Fatalf("destinația trebuie să lipsească: %v", err)
+		}
+	})
+	if len(*l) != 0 {
+		t.Fatalf("exportul a pornit actualizarea în fundal: %v", *l)
+	}
+}
+
+func TestExportPublicDestinatieExistenta(t *testing.T) {
+	sursa := bazaDeProba(t)
+	destinatie := filepath.Join(t.TempDir(), "public.sqlite")
+	const continut = "fișierul existent"
+	if err := os.WriteFile(destinatie, []byte(continut), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, errOut, cod := rul(t, "", "export-public", destinatie, "--db", sursa, "--offline")
+	if cod != 1 || out != "" || errOut == "" {
+		t.Fatalf("cod %d, stdout %q, stderr %q", cod, out, errOut)
+	}
+	got, err := os.ReadFile(destinatie)
+	if err != nil || string(got) != continut {
+		t.Fatalf("destinația a fost modificată: %q, %v", got, err)
+	}
+}
+
+func TestExportPublicFolosire(t *testing.T) {
+	for _, args := range [][]string{{"--offline"}, {"a.sqlite", "b.sqlite", "--offline"}} {
+		out, errOut, cod := rul(t, "", append([]string{"export-public"}, args...)...)
+		if cod != 2 || out != "" || !strings.Contains(errOut, "romana export-public <destinație>") {
+			t.Fatalf("%v: cod %d, stdout %q, stderr %q", args, cod, out, errOut)
+		}
+	}
 }
 
 func TestComandaNecunoscuta(t *testing.T) {
@@ -271,6 +405,14 @@ func TestBinarMCP(t *testing.T) {
 	}
 	if !strings.Contains(s, "casă") {
 		t.Fatalf("tools/call: %s", s)
+	}
+	if strings.Contains(s, `"sensuri":`) {
+		t.Fatalf("tools/call fără opțiune: %s", s)
+	}
+	m = cer(`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"cauta_cuvant","arguments":{"cuvant":"case","sensuri":true}}}`)
+	s = toJSON(m)
+	if !strings.Contains(s, `"sensuri":`) || !strings.Contains(s, "Loc construit pentru a adăposti oameni.") || !strings.Contains(s, "a vroi") {
+		t.Fatalf("tools/call cu sensuri: %s", s)
 	}
 }
 

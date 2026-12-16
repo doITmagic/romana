@@ -21,10 +21,16 @@ import (
 
 // unelteFalse e o implementare de probă a interfeței Unelte.
 type unelteFalse struct {
-	gata    bool
-	mesaj   string
-	apeluri atomic.Int32
-	eroare  error
+	gata           bool
+	mesaj          string
+	apeluri        atomic.Int32
+	apeluriSensuri atomic.Int32
+	eroare         error
+}
+
+func (u *unelteFalse) CautaCuSensuri(ctx context.Context, cuvant string) (dex.Raspuns, error) {
+	u.apeluriSensuri.Add(1)
+	return u.Cauta(ctx, cuvant)
 }
 
 func (u *unelteFalse) Stare() (bool, string) { return u.gata, u.mesaj }
@@ -162,6 +168,12 @@ func TestListaUnelte(t *testing.T) {
 		if sch["type"] != "object" || len(sch["required"].([]any)) != 1 {
 			t.Errorf("%v: inputSchema = %v", u["name"], sch)
 		}
+		if u["name"] == "cauta_cuvant" {
+			sensuri, _ := sch["properties"].(map[string]any)["sensuri"].(map[string]any)
+			if sensuri["type"] != "boolean" {
+				t.Errorf("schema pentru „sensuri”: %v", sensuri)
+			}
+		}
 		// doar citire: fără ele, Codex cere aprobare la fiecare apel
 		a, _ := u["annotations"].(map[string]any)
 		if a["readOnlyHint"] != true || a["destructiveHint"] != false || a["openWorldHint"] != false {
@@ -216,6 +228,32 @@ func TestCautaCuvant(t *testing.T) {
 	sc := r["structuredContent"].(map[string]any)
 	if sc["cuvant"] != "case" || sc["exista"] != true {
 		t.Errorf("structuredContent = %v", sc)
+	}
+}
+
+func TestCautaCuvantSensuri(t *testing.T) {
+	u := &unelteFalse{gata: true}
+	s := porneste(t, u)
+	for id, caz := range []struct {
+		argumente string
+		eroare    bool
+	}{
+		{`{"cuvant":"case"}`, false},
+		{`{"cuvant":"case","sensuri":false}`, false},
+		{`{"cuvant":"case","sensuri":true}`, false},
+		{`{"cuvant":"case","sensuri":"true"}`, true},
+		{`{"cuvant":"case","sensuri":null}`, true},
+	} {
+		s.trimite(apel(id+1, "cauta_cuvant", caz.argumente))
+		if r := rezultat(t, s.raspuns()); r["isError"] != caz.eroare {
+			t.Errorf("%s: %v", caz.argumente, r)
+		}
+	}
+	if n := u.apeluriSensuri.Load(); n != 1 {
+		t.Errorf("căutări cu sensuri: %d, așteptam 1", n)
+	}
+	if n := u.apeluri.Load(); n != 3 {
+		t.Errorf("căutări în total: %d, așteptam 3", n)
 	}
 }
 

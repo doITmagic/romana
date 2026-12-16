@@ -43,7 +43,9 @@ type Lema struct {
 	TrimiteLa []Trimitere `json:"trimite_la,omitempty"`
 	// Nota: doar când DOOM 3 nu atestă lema, dar atestă o lemă din TrimiteLa;
 	// spune, în cuvinte, ce formă se recomandă.
-	Nota string `json:"nota,omitempty"`
+	Nota              string `json:"nota,omitempty"`
+	Sensuri           []Sens `json:"sensuri,omitempty"`
+	SensuriTrunchiate bool   `json:"sensuri_trunchiate,omitempty"`
 }
 
 // Trimitere: lema la care trimite o definiție și dacă DOOM 3 o atestă.

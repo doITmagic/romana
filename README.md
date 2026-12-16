@@ -26,7 +26,7 @@ Language models write Romanian that is grammatical but often sounds translated: 
 | **Plugin** (recommended) | the skill, plus the dictionary as MCP tools, plus a hook that checks every file the agent writes | Claude Code. In Codex the plugin brings the skill and the [public MCP server](#public-mcp-server); add the local MCP server by hand. In claude.ai and ChatGPT it brings the skill and the public MCP server |
 | **Skill only** | the 854 rules the agent reads while it writes, corrects or reviews; no binary, no network | any agent that reads Agent Skills (Claude Code, Codex, Cursor, Gemini CLI, Copilot …) |
 | **MCP server only** | dictionary lookups (`cauta_cuvant`) and text checks (`verifica_text`), without the rules | any MCP client |
-| **Public MCP server** | `https://mcp.doitmagic.ro/mcp`, no install: the safe-error check (`verifica_greseli`) and the 854 rules (`cauta_regula`), without the dictionary | any MCP client that takes a URL (ChatGPT, claude.ai, Cursor …) |
+| **Public MCP server** | `https://mcp.doitmagic.ro/mcp`, no install. Includes the safe-error check (`verifica_greseli`) and the 854 rules (`cauta_regula`), plus `cauta_dex` where enabled | any MCP client that takes a URL (ChatGPT, claude.ai, Cursor …) |
 | **CLI** | `romana cauta` and `romana verifica` in a terminal or a script | people, CI |
 
 The plugin, the MCP server and the CLI use the `romana` binary: one prebuilt file, no Go needed. On first use it downloads the official dexonline export (~360 MB) and builds a local database (~300 MB) in about a minute.
@@ -94,7 +94,7 @@ No binary and no network.
 
 **Limits:** at most 200,000 characters per call (send a longer text in parts); at most 200 itemized errors per response, while `text_corectat` covers all of them; a rule query of at most 200 characters and at most 10 rules per response; from the same IP address, at most 2,000 calls and 600 distinct rules per day (UTC) and 10 requests per second.
 
-The dexonline dictionary is not on the server: its license does not allow serving it to others, so `cauta_cuvant` stays with the [local binary](#mcp-server-only). For the best results, use the server together with the skill.
+Servers configured with a [filtered dictionary](#building-the-filtered-dictionary) also offer `cauta_dex`. Check the tool list for availability. The full `cauta_cuvant` lookup stays with the [local binary](#mcp-server-only).
 
 **ChatGPT:** install [`romana-plugin.zip`](https://github.com/doITmagic/romana/releases/latest/download/romana-plugin.zip) as above; the archive already includes the server.
 
@@ -394,10 +394,45 @@ The step's `errors` output has the number of findings. Locally, the same check i
 | `romana verifica --hook` | the Claude Code `PostToolUse` hook: runs only the linter (no database, no network) on `.md`, `.txt` and `.html` files right after the agent writes them, and gives the agent the sure errors |
 | `romana import [file]` | builds the database from an export you downloaded, or downloads it |
 | `romana update` | checks now whether the export changed |
+| `romana export-public <output.sqlite> [--db <input.sqlite>]` | builds a separate, filtered SQLite dictionary from an existing local database, entirely offline |
 
 `cauta` and `verifica` take `--json`; every command takes `--db <path>` and `--offline`, after the command name.
 
 **Exit codes:** 0 when the command ran, findings or not; 1 on an error (missing file, no database); 2 on wrong usage. To fail a build on findings, use `romana verifica --json` and check that `lint` is not empty.
+
+### Local senses and relations
+
+Run `romana cauta case --sensuri --json` or call the local MCP tool `cauta_cuvant` with `{"cuvant":"case","sensuri":true}`. Ordinary lookups skip the extra queries. For an older database, rebuild from the cached export with the new binary.
+
+```sh
+romana import "$HOME/.cache/romana/dex-database.sql.gz" --offline
+```
+
+Schema 4 keeps the original trees, nodes, source links and directed relations. Each lemma returns up to 64 nodes in display order. `sensuri_trunchiate` signals additional nodes. Use `arbore`, `id` and `parinte` to distinguish homonyms and reconstruct the hierarchy. A synonym, antonym, diminutive or augmentative points from one node to a destination tree. Check the context before substituting a word.
+
+Sources belong to the node. The importer keeps text from nodes whose recorded sources all allow distribution. For a sense with mixed sources, it also keeps the cleaned text when the entire passage occurs in a distributable definition of the same entry from one of the sense’s sources. Missing, hidden or unknown sources exclude the text. The lookup includes nodes with text or relations and their ancestors. The semantic tables stay local and are excluded from `export-public`.
+
+### Building the filtered dictionary
+
+Run this from the repository root with an existing local dictionary. Choose a new output path on a filesystem that supports hard links.
+
+```sh
+go run ./cmd/romana export-public "$HOME/.local/share/romana/public.sqlite" --db "$HOME/.local/share/romana/dex.sqlite" --offline
+```
+
+The command opens the input read-only. It never downloads data or starts an update. It writes a new database beside the destination and links it into place only after a successful transaction. An existing destination is never replaced. A missing, incompatible or empty source causes an error.
+
+To enable `cauta_dex` on any `romana-public` instance, set `ROMANA_DEX_PUBLIC` to the absolute path of this filtered file and leave `ACCES` unset for open access with the usual rate limits. The server opens it read-only and refuses to start with an incompatible database. When the path is unset the server offers its two original tools. Clients only need the MCP endpoint.
+
+For Docker Compose, use both `-f deploy/mcp/docker-compose.yml -f deploy/mcp/docker-compose.dex.yml` with that variable set on the host. Give the container user read access to the filtered file. The override mounts just that file read-only. Recreate the container when replacing it.
+
+Call `cauta_dex` with `{"cuvant":"casă"}`. It searches headwords with or without diacritics, exact spelling first, returning up to ten definitions with edition, attribution and license. Use the base form. An empty result only means the headword was absent from these editions.
+
+To find a term by topic, use `{"cuvant":"cladire locuinta","in_definitii":true}`. The public SQLite schema 2 adds an FTS5 index built exclusively from the filtered definitions. Results contain all search terms in any order, ranked by relevance. Regenerate older exports before enabling the tool.
+
+The `definition` table contains only headwords and cleaned definitions from DEX ’96 and DEX ’98 with `can_distribute = 1`. Each row includes the edition, original headword, normalized spelling and lookup key. The `meta` table records the public schema version, GPL license and dexonline attribution. Keep the attribution and license with the definitions. See the [dexonline license](https://dexonline.ro/license).
+
+The file excludes the local inflection tables, source lists and DOOM 3 flags. It uses a separate schema and cannot replace the local input to `romana cauta`. Building the file leaves the HTTP service unchanged. Keep both databases out of Git.
 
 ### MCP tools
 

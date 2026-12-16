@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -451,11 +452,19 @@ func TestPauzaDupaEroare(t *testing.T) {
 	}
 }
 
-// Integrare: baza reală, importată cu schema curentă; se sare dacă lipsește.
+// Integrare cu baza indicată explicit sau cu cea instalată pe calculator.
 func TestAsiguraBazaReala(t *testing.T) {
-	cale := filepath.Join(acasa(), ".local", "share", "romana", "dex.sqlite")
-	if _, err := os.Stat(cale); err != nil {
-		t.Skip("baza reală lipsește")
+	cale := os.Getenv("ROMANA_DEX_TEST")
+	if cale == "" {
+		cale = filepath.Join(acasa(), ".local", "share", "romana", "dex.sqlite")
+		d, err := dex.Deschide(cale)
+		if errors.Is(err, os.ErrNotExist) || errors.Is(err, dex.ErrSchemaVeche) {
+			t.Skip("baza instalată lipsește sau are o schemă veche")
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		d.Close()
 	}
 	got, err := Asigura(context.Background(), Optiuni{CaleBaza: cale, Offline: true})
 	if err != nil || got != cale {

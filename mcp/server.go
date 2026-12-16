@@ -44,6 +44,10 @@ type Unelte interface {
 	Stare() (gata bool, mesaj string)
 }
 
+type cautatorCuSensuri interface {
+	CautaCuSensuri(ctx context.Context, cuvant string) (dex.Raspuns, error)
+}
+
 // Codurile de eroare JSON-RPC.
 const (
 	eroareJSON      = -32700
@@ -61,6 +65,7 @@ const descriereCauta = `Caută un cuvânt românesc în dicționarul local const
 	`nu arată că orice formă flexionată a lemei e corectă (tabela de forme conține și variante învechite sau nerecomandate, de exemplu „vroiam” la „vroi”). ` +
 	`„trimite_la” dă lemele la care trimite o definiție de felul „DEGIVRA vb. I v. dejivra.”, fiecare cu „doom3” al ei. ` +
 	`Când lema are „doom3” = false și o trimitere are „doom3” = true, câmpul „nota” spune asta în cuvinte: de regulă se recomandă forma la care se trimite (aici „dejivra”, deci „dejivrat”, nu „degivrat”). ` +
+	`Cu argumentul „sensuri” = true primești și sensurile structurate, sursele și relațiile lor, când baza locală le conține. „sensuri_trunchiate” marchează o listă limitată. ` +
 	`Un cuvânt care lipsește din dicționar nu e neapărat greșit (neologisme, nume proprii, termeni noi): decizia rămâne la cel care citește rezultatul.`
 
 const descriereVerifica = `Trecere mecanică peste un text în română: caută fiecare cuvânt în dicționarul local și rulează un verificator de greșeli sigure. ` +
@@ -123,12 +128,21 @@ func schemaMax(camp, descriere string, max int) map[string]any {
 	return s
 }
 
+func schemaCauta() map[string]any {
+	s := schema("cuvant", "Cuvântul sau forma de căutat, în orice formă flexionată, de preferat cu diacritice (ă, â, î, ș, ț).")
+	s["properties"].(map[string]any)["sensuri"] = map[string]any{
+		"type": "boolean", "default": false,
+		"description": "Include sensurile structurate și relațiile disponibile în baza locală.",
+	}
+	return s
+}
+
 var lista = []unealta{
 	{
 		Name:        "cauta_cuvant",
 		Title:       "Caută un cuvânt în dicționar",
 		Description: descriereCauta,
-		InputSchema: schema("cuvant", "Cuvântul sau forma de căutat, în orice formă flexionată, de preferat cu diacritice (ă, â, î, ș, ț)."),
+		InputSchema: schemaCauta(),
 		Annotations: doarCitire("Caută un cuvânt în dicționar"),
 	},
 	{
@@ -347,9 +361,22 @@ func (d dictionar) apel(ctx context.Context, nume string, argumente json.RawMess
 		return rezultatEroare(mesaj), true
 	}
 
-	valoare, ok := argument(argumente, camp)
-	if !ok {
+	var args map[string]json.RawMessage
+	errArgs := json.Unmarshal(argumente, &args)
+	valoare, ok := argumentText(args[camp])
+	if errArgs != nil || !ok {
 		return rezultatEroare(fmt.Sprintf("argumentul „%s” lipsește sau nu e un text nevid", camp)), true
+	}
+
+	var sensuri bool
+	if optiune, data := args["sensuri"]; camp == "cuvant" && data {
+		switch string(optiune) {
+		case "true":
+			sensuri = true
+		case "false":
+		default:
+			return rezultatEroare("argumentul „sensuri” trebuie să fie boolean (true sau false)"), true
+		}
 	}
 
 	var (
@@ -364,8 +391,17 @@ func (d dictionar) apel(ctx context.Context, nume string, argumente json.RawMess
 			}
 		}()
 		if camp == "cuvant" {
+			cauta := d.u.Cauta
+			if sensuri {
+				u, ok := d.u.(cautatorCuSensuri)
+				if !ok {
+					err = errors.New("căutarea cu sensuri nu este disponibilă")
+					return
+				}
+				cauta = u.CautaCuSensuri
+			}
 			var r dex.Raspuns
-			if r, err = d.u.Cauta(ctx, valoare); err == nil {
+			if r, err = cauta(ctx, valoare); err == nil {
 				rezultat = normalizeazaRaspuns(r)
 			}
 		} else {
@@ -388,8 +424,12 @@ func argument(brut json.RawMessage, camp string) (string, bool) {
 	if len(brut) == 0 || json.Unmarshal(brut, &m) != nil {
 		return "", false
 	}
+	return argumentText(m[camp])
+}
+
+func argumentText(brut json.RawMessage) (string, bool) {
 	var v string
-	if json.Unmarshal(m[camp], &v) != nil || strings.TrimSpace(v) == "" {
+	if json.Unmarshal(brut, &v) != nil || strings.TrimSpace(v) == "" {
 		return "", false
 	}
 	return v, true

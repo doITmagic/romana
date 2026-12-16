@@ -109,7 +109,7 @@ func TestImportSiSchema(t *testing.T) {
 	for _, gz := range []bool{false, true} {
 		d, _ := importaTest(t, gz)
 		var schema, importat string
-		if err := d.db.QueryRow(`SELECT valoare FROM meta WHERE cheie='schema'`).Scan(&schema); err != nil || schema != "2" {
+		if err := d.db.QueryRow(`SELECT valoare FROM meta WHERE cheie='schema'`).Scan(&schema); err != nil || schema != "4" {
 			t.Errorf("meta.schema = %q, %v", schema, err)
 		}
 		if err := d.db.QueryRow(`SELECT valoare FROM meta WHERE cheie='importat'`).Scan(&importat); err != nil || !strings.Contains(importat, "T") {

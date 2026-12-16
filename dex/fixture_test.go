@@ -2,6 +2,8 @@ package dex
 
 import (
 	"strings"
+
+	"github.com/doITmagic/romana/dex/dextest"
 )
 
 // Fixture-ul de test: un export SQL mic în formatul dexonline, cu date
@@ -124,5 +126,5 @@ func dumpMic() string {
 		def("14", "1", "acaț", "0", `@ACAȚ@ #s. m.# #v.# @dejivra.@`),
 		def("15", "1", "piano", "0", `@PI\'ANO@ #s. n.# #v.# @pian.@`)))
 	b.WriteString("-- Dump completed\n")
-	return b.String()
+	return b.String() + dextest.ExportSemantic()
 }

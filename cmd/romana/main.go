@@ -66,7 +66,9 @@ func mesajFisier(cale string, err error) string {
 const ajutor = `romana: dicționarul limbii române, din exportul oficial dexonline.
 
 Folosire:
-  romana cauta <cuvânt> [--json]       definițiile, lemele și formele cuvântului
+  romana cauta <cuvânt> [--json] [--sensuri]
+                                       definițiile, lemele și formele cuvântului;
+                                       cu --sensuri, și sensurile și relațiile disponibile în baza locală
   romana verifica [fișier|-] [--json]  cuvintele necunoscute și greșelile sigure dintr-un text
   romana verifica --hook               pentru hook-ul PostToolUse (JSON pe stdin)
   romana verifica --sigure [fișiere…]  doar greșelile sigure, fără dicționar și fără rețea;
@@ -74,6 +76,8 @@ Folosire:
   romana mcp                           server MCP pe stdio (cauta_cuvant, verifica_text)
   romana import [fișier]               importă exportul (fără fișier, îl descarcă)
   romana update                        reface baza dacă exportul s-a schimbat
+  romana export-public <destinație> [--db <sursă>] [--offline]
+                                       exportă baza publică dintr-o bază locală existentă, fără rețea
   romana --version
 
 Opțiuni comune:
@@ -93,6 +97,7 @@ func main() {
 // optiuni sunt argumentele comune ale comenzilor.
 type optiuni struct {
 	offline, json, hook bool
+	sensuri             bool // cauta: include sensurile și relațiile din baza locală
 	sigure, github      bool // verifica: doar lint, fără dicționar; ieșire ca adnotări GitHub
 	fundal              bool // update pornit de actualizeazaInFundal: nefortat, cu ora în jurnal
 	calea               string
@@ -116,6 +121,8 @@ func parseaza(args []string) (o optiuni, err error) {
 			o.offline = true
 		case a == "--json":
 			o.json = true
+		case a == "--sensuri":
+			o.sensuri = true
 		case a == "--hook":
 			o.hook = true
 		case a == "--sigure":
@@ -164,6 +171,10 @@ func ruleaza(ctx context.Context, args []string, in io.Reader, out, errOut io.Wr
 		fmt.Fprintf(errOut, "romana: %v\n\n%s", err, ajutor)
 		return 2
 	}
+	if o.sensuri && cmd != "cauta" {
+		fmt.Fprintln(errOut, "romana: --sensuri se folosește doar la comanda cauta")
+		return 2
+	}
 	switch cmd {
 	case "cauta":
 		return cmdCauta(ctx, o, out, errOut)
@@ -181,6 +192,8 @@ func ruleaza(ctx context.Context, args []string, in io.Reader, out, errOut io.Wr
 		return cmdImport(ctx, o, out, errOut)
 	case "update":
 		return cmdUpdate(ctx, o, out, errOut)
+	case "export-public":
+		return cmdExportPublic(ctx, o, out, errOut)
 	}
 	fmt.Fprintf(errOut, "romana: comandă necunoscută: %s\n\n%s", cmd, ajutor)
 	return 2
@@ -200,7 +213,7 @@ func deschideDictionar(ctx context.Context, o optiuni, errOut io.Writer) (*dex.D
 
 func cmdCauta(ctx context.Context, o optiuni, out, errOut io.Writer) int {
 	if len(o.pozitionale) != 1 {
-		fmt.Fprintln(errOut, "folosire: romana cauta <cuvânt> [--json]")
+		fmt.Fprintln(errOut, "folosire: romana cauta <cuvânt> [--json] [--sensuri]")
 		return 2
 	}
 	d, bo, err := deschideDictionar(ctx, o, errOut)
@@ -210,7 +223,11 @@ func cmdCauta(ctx context.Context, o optiuni, out, errOut io.Writer) int {
 	}
 	defer d.Close()
 	actualizeazaInFundal(bo, errOut)
-	r, err := d.Cauta(ctx, o.pozitionale[0])
+	cauta := d.Cauta
+	if o.sensuri {
+		cauta = d.CautaCuSensuri
+	}
+	r, err := cauta(ctx, o.pozitionale[0])
 	if err != nil {
 		fmt.Fprintf(errOut, "romana: %v\n", err)
 		return 1
@@ -261,6 +278,43 @@ func scrieRaspuns(w io.Writer, r dex.Raspuns) {
 		for _, df := range l.Definitii {
 			fmt.Fprintf(w, "  [%s] %s\n", df.Sursa, df.Text)
 		}
+		scrieSensuri(w, l)
+	}
+}
+
+func scrieSensuri(w io.Writer, l dex.Lema) {
+	var arbore int64
+	for i, s := range l.Sensuri {
+		if i == 0 || s.Arbore != arbore {
+			arbore = s.Arbore
+			if s.Titlu != "" {
+				fmt.Fprintf(w, "  Sensuri pentru „%s” (arborele %d)\n", s.Titlu, arbore)
+			} else {
+				fmt.Fprintf(w, "  Sensuri (arborele %d)\n", arbore)
+			}
+		}
+		eticheta := s.Tip
+		if s.Numar != "" {
+			eticheta = s.Numar + " " + eticheta
+		}
+		fmt.Fprintf(w, "    %s", eticheta)
+		if s.Text != "" {
+			fmt.Fprintf(w, ": %s", s.Text)
+		}
+		if len(s.Surse) > 0 {
+			fmt.Fprintf(w, " [%s]", strings.Join(s.Surse, ", "))
+		}
+		fmt.Fprintln(w)
+		for _, relatie := range s.Relatii {
+			tinta := relatie.Descriere
+			if tinta == "" {
+				tinta = fmt.Sprintf("arborele %d", relatie.Arbore)
+			}
+			fmt.Fprintf(w, "      %s: %s\n", relatie.Tip, tinta)
+		}
+	}
+	if l.SensuriTrunchiate {
+		fmt.Fprintln(w, "  Lista sensurilor a fost trunchiată.")
 	}
 }
 
@@ -520,6 +574,26 @@ func cmdImport(ctx context.Context, o optiuni, out, errOut io.Writer) int {
 	return 0
 }
 
+func cmdExportPublic(ctx context.Context, o optiuni, out, errOut io.Writer) int {
+	if len(o.pozitionale) != 1 {
+		fmt.Fprintln(errOut, "folosire: romana export-public <destinație> [--db <sursă>] [--offline]")
+		return 2
+	}
+	sursa := o.calea
+	if sursa == "" {
+		sursa = baza.CaleImplicita()
+	}
+	destinatie := o.pozitionale[0]
+	fmt.Fprintln(errOut, "export baza publică…")
+	n, err := dex.ExportaPublic(ctx, sursa, destinatie)
+	if err != nil {
+		fmt.Fprintf(errOut, "romana: %v\n", err)
+		return 1
+	}
+	fmt.Fprintf(out, "Baza publică a fost exportată în %s (%d %s).\n", destinatie, n, plural(n, "definiție", "definiții"))
+	return 0
+}
+
 func cmdUpdate(ctx context.Context, o optiuni, out, errOut io.Writer) int {
 	if o.fundal {
 		// pornit de actualizeazaInFundal: respectă pauzele, scrie ora în jurnal
@@ -649,11 +723,22 @@ func (u *unelte) improspateaza() {
 }
 
 func (u *unelte) Cauta(ctx context.Context, cuvant string) (dex.Raspuns, error) {
+	return u.cauta(ctx, cuvant, false)
+}
+
+func (u *unelte) CautaCuSensuri(ctx context.Context, cuvant string) (dex.Raspuns, error) {
+	return u.cauta(ctx, cuvant, true)
+}
+
+func (u *unelte) cauta(ctx context.Context, cuvant string, sensuri bool) (dex.Raspuns, error) {
 	u.improspateaza()
 	u.mu.RLock()
 	defer u.mu.RUnlock()
 	if u.d == nil {
 		return dex.Raspuns{}, errFaraBaza
+	}
+	if sensuri {
+		return u.d.CautaCuSensuri(ctx, cuvant)
 	}
 	return u.d.Cauta(ctx, cuvant)
 }

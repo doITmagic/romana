@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-// TestBazaReala rulează pe baza importată din exportul real (schema 2). Se
+// TestBazaReala rulează pe baza importată din exportul real (schema 4). Se
 // sare dacă baza lipsește sau e veche. Calea: $ROMANA_DEX_TEST sau
 // ~/.local/share/romana/dex.sqlite.
 func TestBazaReala(t *testing.T) {

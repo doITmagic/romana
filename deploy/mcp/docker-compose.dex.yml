@@ -1,0 +1,12 @@
+# Se adaugă la docker-compose.yml numai când există un export filtrat.
+services:
+  romana-mcp:
+    environment:
+      ROMANA_DEX_PUBLIC: /date/public.sqlite
+    volumes:
+      - type: bind
+        source: ${ROMANA_DEX_PUBLIC:?Indică fișierul creat cu romana export-public}
+        target: /date/public.sqlite
+        read_only: true
+        bind:
+          create_host_path: false

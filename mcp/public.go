@@ -7,12 +7,12 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/doITmagic/romana/dex"
 	"github.com/doITmagic/romana/lint"
 	"github.com/doITmagic/romana/reguli"
 )
 
-// Setul public: uneltele serverului de pe internet. Nu folosește dicționarul
-// (exportul dexonline nu se redistribuie), doar codul și regulile proiectului.
+// Setul public poate folosi doar dicționarul filtrat, deschis separat.
 
 // MaxCaracterePublic: cel mai lung text primit de verifica_greseli.
 const MaxCaracterePublic = 200_000
@@ -73,8 +73,9 @@ const instructiuniPublice = "Unelte pentru texte în limba română, din proiect
 // Public e setul de unelte al serverului public. Se folosește prin
 // Proceseaza, din orice transport HTTP.
 type Public struct {
-	reguli   *reguli.Colectie
-	versiune string
+	dictionar *dex.DictionarPublic
+	reguli    *reguli.Colectie
+	versiune  string
 }
 
 // NouPublic pregătește setul public peste colecția de reguli.
@@ -96,11 +97,43 @@ func (p *Public) Proceseaza(ctx context.Context, mesaj []byte) []byte {
 	return b
 }
 
-func (*Public) unelte() []unealta { return listaPublica }
+// NouPublicCuDictionar adaugă căutarea în baza filtrată. Apelantul închide baza.
+func NouPublicCuDictionar(r *reguli.Colectie, versiune string, d *dex.DictionarPublic) *Public {
+	p := NouPublic(r, versiune)
+	p.dictionar = d
+	return p
+}
 
-func (*Public) instructiuni() string { return instructiuniPublice }
+// AreDictionar spune dacă serverul oferă unealta cauta_dex.
+func (p *Public) AreDictionar() bool {
+	return p.dictionar != nil
+}
 
-func (p *Public) apel(_ context.Context, nume string, argumente json.RawMessage) (rez map[string]any, cunoscuta bool) {
+func (p *Public) unelte() []unealta {
+	if !p.AreDictionar() {
+		return listaPublica
+	}
+	schemaDex := schemaMax("cuvant", "Cuvântul-titlu sau expresia de căutat. Cu in_definitii = true, scrie termenii pe care vrei să îi găsești în definiții.", MaxInterogare)
+	schemaDex["properties"].(map[string]any)["in_definitii"] = map[string]any{
+		"type": "boolean", "default": false,
+		"description": "Caută definițiile care conțin toți termenii și ordonează rezultatele după relevanță.",
+	}
+	return append(listaPublica[:len(listaPublica):len(listaPublica)], unealta{
+		Name: "cauta_dex", Title: "Caută în DEX",
+		Description: "Caută un cuvânt-titlu în DEX ’96 și ’98. Pentru o temă, pune termenii în „cuvant” și setează „in_definitii” la true. În acest mod caută definițiile care conțin toți termenii și le ordonează după relevanță. Ambele moduri acceptă termeni cu sau fără diacritice și întorc cel mult 10 definiții cu surse. Lipsa unui rezultat nu dovedește o greșeală. Pentru ortografia actuală consultă separat DOOM.",
+		InputSchema: schemaDex,
+		Annotations: doarCitire("Caută în DEX"),
+	})
+}
+
+func (p *Public) instructiuni() string {
+	if p.AreDictionar() {
+		return instructiuniPublice + " cauta_dex oferă definiții din DEX ’96 și ’98. Pentru a căuta termeni în textul definițiilor setează in_definitii la true. Păstrează atribuirea și indică ediția."
+	}
+	return instructiuniPublice
+}
+
+func (p *Public) apel(ctx context.Context, nume string, argumente json.RawMessage) (rez map[string]any, cunoscuta bool) {
 	defer func() {
 		// o unealtă care intră în panică nu trebuie să oprească serverul
 		if r := recover(); r != nil {
@@ -108,6 +141,29 @@ func (p *Public) apel(_ context.Context, nume string, argumente json.RawMessage)
 		}
 	}()
 	switch nume {
+	case "cauta_dex":
+		if p.dictionar == nil {
+			return nil, false
+		}
+		var args map[string]json.RawMessage
+		errArgs := json.Unmarshal(argumente, &args)
+		cuvant, ok := argumentText(args["cuvant"])
+		if errArgs != nil || !ok || utf8.RuneCountInString(cuvant) > MaxInterogare {
+			return rezultatEroare(fmt.Sprintf("Trimite un cuvânt de cel mult %d de caractere.", MaxInterogare)), true
+		}
+		cauta := p.dictionar.Cauta
+		switch string(args["in_definitii"]) {
+		case "", "false":
+		case "true":
+			cauta = p.dictionar.CautaInDefinitii
+		default:
+			return rezultatEroare("argumentul „in_definitii” trebuie să fie boolean (true sau false)"), true
+		}
+		r, err := cauta(ctx, cuvant)
+		if err != nil {
+			return rezultatEroare("Dicționarul nu a putut fi consultat."), true
+		}
+		return rezultatOk(r), true
 	case "verifica_greseli":
 		text, ok := argument(argumente, "text")
 		if !ok {

@@ -1,8 +1,8 @@
 // Comanda romana-public e serverul MCP public al proiectului, pe HTTP
 // (transportul Streamable HTTP din MCP 2025-06-18), la mcp.doitmagic.ro.
 //
-// Are doar uneltele care nu cer dicționarul: verifica_greseli și
-// cauta_regula. Exportul dexonline nu se redistribuie, deci nu ajunge aici.
+// Include verifica_greseli și cauta_regula. Cu o bază publică configurată,
+// include și cauta_dex, pentru definițiile redistribuibile din DEX ’96 și ’98.
 //
 // Serverul stă în spatele nginx-proxy, care face HTTPS și HTTP/2; aici vine
 // HTTP/1.1 simplu, din rețeaua Docker. Nu scrie nicio linie de jurnal despre
@@ -12,6 +12,7 @@
 //
 //	ADRESA                  adresa de ascultare (implicit :8080)
 //	OPENAI_APPS_CHALLENGE   jetonul de verificare a domeniului pentru OpenAI
+//	ROMANA_DEX_PUBLIC      calea bazei create cu romana export-public (opțional)
 //	ACCES                   gol: oricine, cu limite; „chatgpt”: doar adresele
 //	                        din lista oficială a OpenAI pentru ChatGPT
 //	UMAMI_URL, UMAMI_SITE   statisticile de folosire (vezi umami.go); fără ele,
@@ -19,9 +20,11 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	_ "embed"
 	"fmt"
+	"html/template"
 	"io"
 	"log/slog"
 	"net/http"
@@ -35,6 +38,7 @@ import (
 	"github.com/labstack/echo/v5/middleware"
 
 	"github.com/doITmagic/romana"
+	"github.com/doITmagic/romana/dex"
 	"github.com/doITmagic/romana/mcp"
 	"github.com/doITmagic/romana/reguli"
 )
@@ -42,7 +46,9 @@ import (
 // pagina e pagina de start (HTML, doar CSS inline), încorporată în binar.
 //
 //go:embed pagina.html
-var pagina []byte
+var paginaHTML string
+
+var modelPagina = template.Must(template.New("pagina").Parse(paginaHTML))
 
 // sigla e sigla DO IT MAGIC din antetul site-ului doitmagic.ro (368 × 84).
 //
@@ -61,12 +67,12 @@ Adresa MCP / MCP address: https://mcp.doitmagic.ro/mcp (Streamable HTTP, POST, f
 Unelte:
 - verifica_greseli: greșelile sigure, cele care nu depind de context (ș și ț cu sedilă, grafia veche cu „î” și „sînt”, „vroiam”, spațiile dinaintea punctuației și spațiile duble). Întoarce text_corectat, adică textul cu toate aceste greșeli corectate, și lista lor, fiecare cu linia, contextul, propunerea, regula și sursa.
 - cauta_regula: cele 854 de reguli ale skillului romana, după ID (RO-TIP-027) sau după cuvinte, cu nivelul, exemplele și sursa.
-Limite: cel mult 200.000 de caractere pe apel (un text mai lung se trimite pe bucăți); cel mult 200 de greșeli descrise pe răspuns, dar text_corectat le cuprinde pe toate; interogarea are cel mult 200 de caractere și primește cel mult 10 reguli; de la aceeași adresă IP, cel mult 2.000 de apeluri și 600 de reguli diferite pe zi (UTC) și 10 cereri pe secundă.
+%sLimite: cel mult 200.000 de caractere pe apel (un text mai lung se trimite pe bucăți); cel mult 200 de greșeli descrise pe răspuns, dar text_corectat le cuprinde pe toate; interogarea are cel mult 200 de caractere și primește cel mult 10 reguli; de la aceeași adresă IP, cel mult 2.000 de apeluri și 600 de reguli diferite pe zi (UTC) și 10 cereri pe secundă.
 
 Tools:
 - verifica_greseli: the errors that do not depend on context (ș and ț with a cedilla, the old spelling with „î” and „sînt”, „vroiam”, spaces before punctuation and double spaces). Returns text_corectat, the text with all these errors corrected, and a list of them, each with its line, context, fix, rule and source.
 - cauta_regula: the 854 rules of the romana skill, by ID (RO-TIP-027) or by words, with level, examples and source.
-Limits: at most 200,000 characters per call (send a longer text in parts); at most 200 itemized errors per response, while text_corectat includes all of them; a query has at most 200 characters and gets at most 10 rules; from the same IP address, at most 2,000 calls and 600 distinct rules per day (UTC) and 10 requests per second.
+%sLimits: at most 200,000 characters per call (send a longer text in parts); at most 200 itemized errors per response, while text_corectat includes all of them; a query has at most 200 characters and gets at most 10 rules; from the same IP address, at most 2,000 calls and 600 distinct rules per day (UTC) and 10 requests per second.
 
 Un proiect DO IT MAGIC SOFTWARE / A project by DO IT MAGIC SOFTWARE: https://doitmagic.ro/
 Cod sursă / Source code: https://github.com/doITmagic/romana
@@ -103,6 +109,12 @@ func main() {
 		log.Error("regulile nu se pot citi", "eroare", err)
 		os.Exit(1)
 	}
+	public, inchide, err := deschideMCPPublic(col, os.Getenv("ROMANA_DEX_PUBLIC"))
+	if err != nil {
+		log.Error("baza publică nu se poate deschide", "eroare", err)
+		os.Exit(1)
+	}
+	defer inchide()
 	adresa := os.Getenv("ADRESA")
 	if adresa == "" {
 		adresa = ":8080"
@@ -128,7 +140,7 @@ func main() {
 	go chatgpt.reimprospateaza(ctx, URLChatGPT, log)
 
 	e := Server(Config{
-		Public:  mcp.NouPublic(col, versiune),
+		Public:  public,
 		Jeton:   strings.TrimSpace(os.Getenv("OPENAI_APPS_CHALLENGE")),
 		Log:     log,
 		Stat:    stat,
@@ -160,6 +172,17 @@ func main() {
 	}
 }
 
+func deschideMCPPublic(col *reguli.Colectie, cale string) (*mcp.Public, func(), error) {
+	if cale == "" {
+		return mcp.NouPublic(col, versiune), func() {}, nil
+	}
+	d, err := dex.DeschidePublic(cale)
+	if err != nil {
+		return nil, nil, err
+	}
+	return mcp.NouPublicCuDictionar(col, versiune, d), func() { _ = d.Close() }, nil
+}
+
 // Config e ce primește Server; Stat, Cota și Scutite pot lipsi (nil).
 type Config struct {
 	Public  *mcp.Public
@@ -173,6 +196,17 @@ type Config struct {
 // Server construiește aplicația Echo: rutele și protecțiile.
 func Server(cfg Config) *echo.Echo {
 	jeton, log := cfg.Jeton, cfg.Log
+	cuDictionar := cfg.Public.AreDictionar()
+	var pagina bytes.Buffer
+	if err := modelPagina.Execute(&pagina, cuDictionar); err != nil {
+		panic(err)
+	}
+	var dexRO, dexEN string
+	if cuDictionar {
+		dexRO = "- cauta_dex: caută o formă de bază sau o expresie. Pentru o temă, scrie termenii în \"cuvant\" și setează \"in_definitii\" la true. Găsește definițiile care conțin toți termenii și le ordonează după relevanță. Acceptă termeni cu sau fără diacritice, cel mult 200 de caractere. Întoarce cel mult 10 definiții din DEX ’96 și ’98 cu ediția și atribuirea către dexonline.\n"
+		dexEN = "- cauta_dex: looks up a headword or expression. To search for a topic, put the terms in \"cuvant\" and set \"in_definitii\" to true. Finds definitions containing all terms and ranks them by relevance. Accepts up to 200 characters with or without diacritics. Returns up to 10 definitions from DEX ’96 and ’98 with the edition and dexonline attribution.\n"
+	}
+	text := fmt.Sprintf(textSimplu, dexRO, dexEN)
 	e := echo.New()
 	e.Logger = log
 	// nginx-proxy e în aceeași rețea Docker (adresă privată): adresa reală a
@@ -236,12 +270,12 @@ func Server(cfg Config) *echo.Echo {
 		// clienții care cer text simplu sau JSON primesc textul scurt, nu HTML
 		if acc := strings.ToLower(c.Request().Header.Get("Accept")); !strings.Contains(acc, "text/html") &&
 			(strings.Contains(acc, "text/plain") || strings.Contains(acc, "application/json")) {
-			return c.String(http.StatusOK, textSimplu)
+			return c.String(http.StatusOK, text)
 		}
 		h := c.Response().Header()
 		h.Set("Content-Security-Policy", cspPagina)
 		h.Set("Cache-Control", "public, max-age=300")
-		return c.Blob(http.StatusOK, "text/html; charset=utf-8", pagina)
+		return c.Blob(http.StatusOK, "text/html; charset=utf-8", pagina.Bytes())
 	}
 	e.GET("/", radacina)
 	e.HEAD("/", radacina)

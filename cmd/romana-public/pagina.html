@@ -224,7 +224,7 @@ footer a:hover { color: #fff; }
 <img src="/icon.png" alt="Pictograma romana" width="88" height="88">
 <span class="eticheta">Server MCP public · DO IT MAGIC SOFTWARE</span>
 <h1>romana</h1>
-<p class="subtitlu">Server MCP pentru texte în limba română: greșelile sigure, textul corectat și cele 854 de reguli de scriere.</p>
+<p class="subtitlu">Server MCP pentru texte în limba română. Verifică greșelile sigure și caută în 854 de reguli de scriere.{{if .}} Oferă și definiții din DEX ’96 și ’98.{{end}}</p>
 <ul class="insigne">
 <li>Gratuit</li>
 <li>Doar de citire</li>
@@ -253,8 +253,15 @@ footer a:hover { color: #fff; }
 <p>Caută în cele 854 de reguli ale skillului romana, după ID (<code>RO-TIP-027</code>) sau după cuvinte („a face sens”).</p>
 <p>Dă fiecare regulă cu nivelul ei, exemplul greșit și cel corect, explicația și sursa.</p>
 </div>
+{{if .}}
+<div class="card lat">
+<h3>cauta_dex</h3>
+<p>Caută forma de bază a unui cuvânt sau a unei expresii. Întoarce cel mult 10 definiții din DEX ’96 și ’98, cu ediția și atribuirea către <a href="https://dexonline.ro/">dexonline</a>. Poți căuta și fără diacritice, cu cel mult 200 de caractere.</p>
+<p>Pentru o temă, scrie termenii în <code>cuvant</code> și setează <code>in_definitii</code> la <code>true</code>. Găsește definițiile care conțin toți termenii și le ordonează după relevanță.</p>
 </div>
-<p class="nota">Serverul nu judecă sensul, acordul, coerența sau stilul, iar dicționarul dexonline nu e pe el. Cele mai bune rezultate le dă împreună cu <a href="https://github.com/doITmagic/romana">skillul romana</a>.</p>
+{{end}}
+</div>
+<p class="nota">Judecata asupra sensului, acordului, coerenței și stilului rămâne la cititor. Pentru îndrumare suplimentară, vezi <a href="https://github.com/doITmagic/romana">skillul romana</a>.</p>
 
 <h2 id="limite">Limite</h2>
 <div class="grila mici">
@@ -327,8 +334,15 @@ url = "https://mcp.doitmagic.ro/mcp"</code></pre>
 <p>Searches the 854 rules of the romana skill, by ID (<code>RO-TIP-027</code>) or by words („a face sens”).</p>
 <p>Gives each rule with its level, the wrong and the correct example, the explanation and the source.</p>
 </div>
+{{if .}}
+<div class="card lat">
+<h3>cauta_dex</h3>
+<p>Looks up a headword or expression. Returns up to 10 definitions from DEX ’96 and ’98 with the edition and attribution to <a href="https://dexonline.ro/">dexonline</a>. Queries may be up to 200 characters, and diacritics are optional.</p>
+<p>To search for a topic, put the terms in <code>cuvant</code> and set <code>in_definitii</code> to <code>true</code>. Finds definitions containing all terms and ranks them by relevance.</p>
 </div>
-<p class="nota">The server does not judge meaning, agreement, coherence or style, and the dexonline dictionary is not on it. It works best together with the <a href="https://github.com/doITmagic/romana">romana skill</a>.</p>
+{{end}}
+</div>
+<p class="nota">Readers judge meaning, agreement, coherence and style. For further guidance, see the <a href="https://github.com/doITmagic/romana">romana skill</a>.</p>
 
 <h2 id="limits">Limits</h2>
 <div class="grila mici">

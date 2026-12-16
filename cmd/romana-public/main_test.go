@@ -10,12 +10,15 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/doITmagic/romana"
+	"github.com/doITmagic/romana/dex"
+	"github.com/doITmagic/romana/dex/dextest"
 	"github.com/doITmagic/romana/mcp"
 	"github.com/doITmagic/romana/reguli"
 )
@@ -88,6 +91,106 @@ func TestInitializeSiLista(t *testing.T) {
 	}
 	if strings.Join(nume, ",") != "verifica_greseli,cauta_regula" {
 		t.Fatalf("unelte: %v (dicționarul nu are voie pe serverul public)", nume)
+	}
+}
+
+func TestDictionarPublicHTTP(t *testing.T) {
+	dir := t.TempDir()
+	sursa := filepath.Join(dir, "local.sqlite")
+	destinatie := filepath.Join(dir, "public.sqlite")
+	if _, err := dex.Importa(t.Context(), strings.NewReader(dextest.Export()), sursa); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := dex.ExportaPublic(t.Context(), sursa, destinatie); err != nil {
+		t.Fatal(err)
+	}
+	col, err := reguli.Incarca(romana.Referinte, romana.DirReferinte)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := deschideMCPPublic(col, sursa); err == nil {
+		t.Fatal("serverul public a acceptat baza locală")
+	}
+	public, inchide, err := deschideMCPPublic(col, destinatie)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(inchide)
+	var jurnal bytes.Buffer
+	q := nouaCota()
+	stat := &umami{coada: make(chan eveniment, 8)}
+	h := Server(Config{Public: public, Cota: q, Stat: stat, Log: slog.New(slog.NewTextHandler(&jurnal, nil))})
+	for _, caz := range []struct {
+		accept, sectiune string
+	}{
+		{"text/html", "<h3>cauta_dex</h3>"},
+		{"text/plain", "- cauta_dex:"},
+		{"application/json", "- cauta_dex:"},
+	} {
+		w := cerere(t, h, "GET", "/", "", "Accept", caz.accept)
+		if w.Code != http.StatusOK || strings.Count(w.Body.String(), caz.sectiune) != 2 {
+			t.Errorf("Accept %s: pagina nu prezintă unealta în ambele limbi", caz.accept)
+		}
+		if strings.Count(w.Body.String(), "in_definitii") != 2 {
+			t.Errorf("Accept %s: pagina nu prezintă căutarea în definiții în ambele limbi", caz.accept)
+		}
+	}
+	r := rezultat(t, cerere(t, h, "POST", "/mcp", `{"jsonrpc":"2.0","id":2,"method":"tools/list"}`))
+	var schemaDefinitii map[string]any
+	for _, intrare := range r["tools"].([]any) {
+		u := intrare.(map[string]any)
+		if u["name"] == "cauta_dex" {
+			schema := u["inputSchema"].(map[string]any)
+			schemaDefinitii, _ = schema["properties"].(map[string]any)["in_definitii"].(map[string]any)
+		}
+	}
+	if schemaDefinitii["type"] != "boolean" {
+		t.Errorf("schema opțiunii in_definitii: %v", schemaDefinitii)
+	}
+	for _, caz := range []struct {
+		args      string
+		definitii int
+	}{
+		{`{"cuvant":"cladire locuit"}`, 0},
+		{`{"cuvant":"cladire locuit","in_definitii":false}`, 0},
+		{`{"cuvant":"cladire locuit","in_definitii":true}`, 1},
+		{`{"cuvant":"clădire locuit","in_definitii":true}`, 1},
+		{`{"cuvant":"cladire inexistent","in_definitii":true}`, 0},
+	} {
+		rez := structurat(t, rezultat(t, cerere(t, h, "POST", "/mcp", apel("cauta_dex", caz.args))))
+		definitii, ok := rez["definitii"].([]any)
+		if !ok || len(definitii) != caz.definitii || caz.definitii > 0 && !strings.Contains(fmt.Sprint(definitii), "Clădire de locuit") {
+			t.Errorf("%s: definițiile publice: %v", caz.args, definitii)
+		}
+	}
+	for _, valoare := range []string{`"true"`, "null", "1"} {
+		args := `{"cuvant":"cladire locuit","in_definitii":` + valoare + `}`
+		rez := rezultat(t, cerere(t, h, "POST", "/mcp", apel("cauta_dex", args)))
+		if rez["isError"] != true {
+			t.Errorf("%s: aștept eroare de unealtă, am %v", args, rez)
+		}
+	}
+	const ip = "203.0.113.5"
+	q.al(ip).apeluri = maxApeluriZi - 1
+	apelDex := apel("cauta_dex", `{"cuvant":"casă"}`)
+	r = structurat(t, rezultat(t, cerere(t, h, "POST", "/mcp", apelDex, "X-Forwarded-For", ip)))
+	definitii, _ := r["definitii"].([]any)
+	continut := fmt.Sprint(r)
+	if len(definitii) != 1 || !strings.Contains(continut, "Clădire de locuit") ||
+		strings.Contains(continut, dextest.SubsirDoom3) || strings.Contains(continut, "Loc construit pentru a adăposti oameni.") {
+		t.Fatalf("definițiile publice: %v", r)
+	}
+	if w := cerere(t, h, "POST", "/mcp", apelDex, "X-Forwarded-For", ip); w.Code != http.StatusTooManyRequests {
+		t.Errorf("cota de apeluri: cod %d: %s", w.Code, w.Body)
+	}
+	if strings.Contains(jurnal.String(), "casă") {
+		t.Fatalf("cuvântul căutat a ajuns în jurnal: %s", &jurnal)
+	}
+	for len(stat.coada) > 0 {
+		e := <-stat.coada
+		if strings.Contains(fmt.Sprint(e.date()), "casă") || e.Interogare != "" {
+			t.Errorf("cuvântul căutat a ajuns la statistici: %+v", e)
+		}
 	}
 }
 
@@ -227,6 +330,9 @@ func TestPaginaDeStart(t *testing.T) {
 	for _, acc := range [][]string{nil, {"Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"}} {
 		w := cerere(t, h, "GET", "/", "", acc...)
 		corp := w.Body.String()
+		if strings.Contains(corp, "cauta_dex") {
+			t.Error("pagina afișează unealta fără o bază configurată")
+		}
 		if w.Code != 200 || w.Header().Get("Content-Type") != "text/html; charset=utf-8" {
 			t.Fatalf("/: %d %s", w.Code, w.Header().Get("Content-Type"))
 		}
@@ -256,6 +362,9 @@ func TestPaginaDeStart(t *testing.T) {
 	// text simplu și JSON rămân ca înainte, cu legătura spre firmă
 	for _, acc := range []string{"application/json", "text/plain"} {
 		w := cerere(t, h, "GET", "/", "", "Accept", acc)
+		if strings.Contains(w.Body.String(), "cauta_dex") {
+			t.Errorf("Accept %s: pagina afișează unealta fără o bază configurată", acc)
+		}
 		if !strings.HasPrefix(w.Header().Get("Content-Type"), "text/plain") || !strings.Contains(w.Body.String(), "https://mcp.doitmagic.ro/mcp") {
 			t.Errorf("Accept %s: %s %q", acc, w.Header().Get("Content-Type"), w.Body)
 		}
