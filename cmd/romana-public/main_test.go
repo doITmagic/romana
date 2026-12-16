@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"strings"
 	"testing"
@@ -77,7 +78,8 @@ func structurat(t *testing.T, r map[string]any) map[string]any {
 func TestInitializeSiLista(t *testing.T) {
 	h := server(t, "")
 	r := rezultat(t, cerere(t, h, "POST", "/mcp", `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}`))
-	if r["protocolVersion"] != mcp.VersiuneProtocol || !strings.Contains(r["instructions"].(string), "cauta_regula") {
+	if instructiuni, _ := r["instructions"].(string); r["protocolVersion"] != mcp.VersiuneProtocol ||
+		!strings.Contains(instructiuni, "cauta_regula") || len(instructiuni) > 180 {
 		t.Fatalf("initialize: %v", r)
 	}
 	r = rezultat(t, cerere(t, h, "POST", "/mcp", `{"jsonrpc":"2.0","id":2,"method":"tools/list"}`))
@@ -91,6 +93,37 @@ func TestInitializeSiLista(t *testing.T) {
 	}
 	if strings.Join(nume, ",") != "verifica_greseli,cauta_regula" {
 		t.Fatalf("unelte: %v (dicționarul nu are voie pe serverul public)", nume)
+	}
+	verificaExempleUnelte(t, h, r["tools"].([]any))
+}
+
+func verificaExempleUnelte(t *testing.T, h http.Handler, unelte []any) {
+	t.Helper()
+	for _, intrare := range unelte {
+		u := intrare.(map[string]any)
+		nume := u["name"].(string)
+		descriere, _ := u["description"].(string)
+		propozitie, exemplu, ok := strings.Cut(descriere, "\n")
+		if !ok || !strings.HasSuffix(propozitie, ".") || strings.Count(propozitie, ".") != 1 {
+			t.Errorf("%s: descrierea trebuie să aibă o propoziție înaintea exemplului: %q", nume, descriere)
+			continue
+		}
+		var args map[string]any
+		schema := u["inputSchema"].(map[string]any)
+		cerute := schema["required"].([]any)
+		if strings.Contains(exemplu, "\n") || json.Unmarshal([]byte(exemplu), &args) != nil || len(args) != len(cerute) {
+			t.Errorf("%s: exemplul trebuie să aibă numai argumentele obligatorii: %q", nume, exemplu)
+			continue
+		}
+		for _, camp := range cerute {
+			if _, exista := args[camp.(string)]; !exista {
+				t.Errorf("%s: exemplul nu include %v", nume, camp)
+			}
+		}
+		r := rezultat(t, cerere(t, h, "POST", "/mcp", apel(nume, exemplu)))
+		if r["isError"] != false {
+			t.Errorf("%s: exemplul întoarce o eroare: %v", nume, r)
+		}
 	}
 }
 
@@ -108,10 +141,10 @@ func TestDictionarPublicHTTP(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := deschideMCPPublic(col, sursa); err == nil {
+	if _, _, err := deschideMCPPublic(col, sursa, ""); err == nil {
 		t.Fatal("serverul public a acceptat baza locală")
 	}
-	public, inchide, err := deschideMCPPublic(col, destinatie)
+	public, inchide, err := deschideMCPPublic(col, destinatie, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -133,6 +166,9 @@ func TestDictionarPublicHTTP(t *testing.T) {
 		}
 		if strings.Count(w.Body.String(), "in_definitii") != 2 {
 			t.Errorf("Accept %s: pagina nu prezintă căutarea în definiții în ambele limbi", caz.accept)
+		}
+		if strings.Contains(w.Body.String(), "cauta_cuvant") {
+			t.Errorf("Accept %s: pagina afișează unealta combinată fără baza ei", caz.accept)
 		}
 	}
 	r := rezultat(t, cerere(t, h, "POST", "/mcp", `{"jsonrpc":"2.0","id":2,"method":"tools/list"}`))
@@ -188,10 +224,223 @@ func TestDictionarPublicHTTP(t *testing.T) {
 	}
 	for len(stat.coada) > 0 {
 		e := <-stat.coada
-		if strings.Contains(fmt.Sprint(e.date()), "casă") || e.Interogare != "" {
+		if e.Cuvant != "" && (e.Nume != "cauta_dex" || e.Cuvant != "casă") || e.Interogare != "" {
 			t.Errorf("cuvântul căutat a ajuns la statistici: %+v", e)
 		}
 	}
+}
+
+func TestCuvintePublicFaraDEX(t *testing.T) {
+	_, _, err := deschideMCPPublic(nil, "", filepath.Join(t.TempDir(), "cuvinte.sqlite"))
+	if err == nil || !strings.Contains(err.Error(), "ROMANA_DEX_PUBLIC") {
+		t.Fatalf("configurarea bazei de cuvinte fără DEX: %v", err)
+	}
+}
+
+func TestCautaCuvantPublicHTTP(t *testing.T) {
+	dir := t.TempDir()
+	sursa := filepath.Join(dir, "local.sqlite")
+	dictionar := filepath.Join(dir, "dex-public.sqlite")
+	cuvinte := filepath.Join(dir, "cuvinte-public.sqlite")
+	if _, err := dex.Importa(t.Context(), strings.NewReader(dextest.Export()), sursa); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := dex.ExportaPublic(t.Context(), sursa, dictionar); err != nil {
+		t.Fatal(err)
+	}
+	if err := dex.ExportaCuvinte(t.Context(), sursa, cuvinte, func(emit func(dex.ArticolDOOM) error) error {
+		return emit(dex.ArticolDOOM{Titlu: "casă", Text: "Articol DOOM inventat pentru probă.", Pagina: 300})
+	}, strings.NewReader("[[ancora sectiunea-1.1]]\n\nRegulă inventată despre cratimă.")); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := deschideMCPPublic(nil, dictionar, sursa); err == nil {
+		t.Fatal("serverul public a acceptat baza locală la ROMANA_CUVINTE_PUBLIC")
+	}
+	col, err := reguli.Incarca(romana.Referinte, romana.DirReferinte)
+	if err != nil {
+		t.Fatal(err)
+	}
+	public, inchide, err := deschideMCPPublic(col, dictionar, cuvinte)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(inchide)
+	var jurnal bytes.Buffer
+	stat := &umami{coada: make(chan eveniment, 32)}
+	q := nouaCota()
+	h := Server(Config{Public: public, Stat: stat, Cota: q, Log: slog.New(slog.NewTextHandler(&jurnal, nil))})
+	for _, caz := range []struct {
+		accept, sectiune string
+	}{
+		{"text/html", "<h3>cauta_cuvant</h3>"},
+		{"text/plain", "- cauta_cuvant:"},
+		{"application/json", "- cauta_cuvant:"},
+	} {
+		w := cerere(t, h, "GET", "/", "", "Accept", caz.accept)
+		if w.Code != http.StatusOK || strings.Count(w.Body.String(), caz.sectiune) != 2 {
+			t.Errorf("Accept %s: pagina nu prezintă căutarea combinată în ambele limbi", caz.accept)
+		}
+		if !strings.Contains(w.Body.String(), "verifica_text") || !strings.Contains(w.Body.String(), "norme_doom") ||
+			!strings.Contains(w.Body.String(), "sectiuni") {
+			t.Errorf("Accept %s: pagina nu prezintă toate opțiunile noi", caz.accept)
+		}
+	}
+	lista := rezultat(t, cerere(t, h, "POST", "/mcp", `{"jsonrpc":"2.0","id":2,"method":"tools/list"}`))
+	verificaExempleUnelte(t, h, lista["tools"].([]any))
+	var limita any
+	var selectie, optiuneNorme map[string]any
+	for _, intrare := range lista["tools"].([]any) {
+		u := intrare.(map[string]any)
+		proprietati := u["inputSchema"].(map[string]any)["properties"].(map[string]any)
+		if u["name"] == "cauta_cuvant" {
+			limita = proprietati["cuvant"].(map[string]any)["maxLength"]
+			selectie, _ = proprietati["sectiuni"].(map[string]any)
+		}
+		if u["name"] == "cauta_regula" {
+			optiuneNorme, _ = proprietati["norme_doom"].(map[string]any)
+		}
+	}
+	if limita != float64(100) {
+		t.Errorf("limita din schema cauta_cuvant: %v", limita)
+	}
+	if selectie["type"] != "array" || selectie["uniqueItems"] != true || selectie["minItems"] != float64(1) {
+		t.Errorf("schema opțiunii sectiuni: %v", selectie)
+	}
+	if optiuneNorme["type"] != "boolean" {
+		t.Errorf("schema opțiunii norme_doom: %v", optiuneNorme)
+	}
+	const ip = "203.0.113.7"
+	q.al(ip).apeluri = maxApeluriZi - 1
+	apelCuvant := apel("cauta_cuvant", `{"cuvant":"casă"}`)
+	r := structurat(t, rezultat(t, cerere(t, h, "POST", "/mcp", apelCuvant, "X-Forwarded-For", ip)))
+	leme, _ := r["leme"].([]any)
+	if len(leme) != 1 || r["cuvant"] != "casă" || r["sursa_doom"] == nil || r["limite"] == nil {
+		t.Fatalf("răspuns combinat incomplet: %v", r)
+	}
+	lema := leme[0].(map[string]any)
+	for camp, asteptat := range map[string]string{
+		"forma": "casă", "doom": "Articol DOOM inventat pentru probă.",
+		"dex": "Clădire de locuit", "forme": "case", "relatii": "vroi",
+	} {
+		if !strings.Contains(fmt.Sprint(lema[camp]), asteptat) {
+			t.Errorf("lema nu conține %q în %q: %v", asteptat, camp, lema[camp])
+		}
+	}
+	if w := cerere(t, h, "POST", "/mcp", apelCuvant, "X-Forwarded-For", ip); w.Code != http.StatusTooManyRequests {
+		t.Errorf("cota de apeluri: cod %d: %s", w.Code, w.Body)
+	}
+	r = structurat(t, rezultat(t, cerere(t, h, "POST", "/mcp", apel("cauta_cuvant", `{"cuvant":"casă","sectiuni":["doom"]}`))))
+	leme, _ = r["leme"].([]any)
+	if len(leme) != 1 {
+		t.Fatalf("răspuns cu selecție: %v", r)
+	}
+	lema = leme[0].(map[string]any)
+	if lema["doom"] == nil || lema["dex"] != nil || lema["forme"] != nil || lema["relatii"] != nil {
+		t.Errorf("secțiunile din răspuns: %v", lema)
+	}
+	for _, args := range []string{
+		`{"cuvant":["casă","piatră"]}`, `{"cuvant":"casă\npiatră"}`,
+		fmt.Sprintf(`{"cuvant":%q}`, strings.Repeat("ă", 101)),
+		`{"cuvant":"casă","sectiuni":null}`, `{"cuvant":"casă","sectiuni":[]}`,
+		`{"cuvant":"casă","sectiuni":"doom"}`, `{"cuvant":"casă","sectiuni":["x"]}`,
+		`{"cuvant":"casă","sectiuni":["doom","doom"]}`,
+	} {
+		r := rezultat(t, cerere(t, h, "POST", "/mcp", apel("cauta_cuvant", args)))
+		if r["isError"] != true {
+			t.Errorf("%s: aștept eroare de unealtă, am %v", args, r)
+		}
+	}
+	r = structurat(t, rezultat(t, cerere(t, h, "POST", "/mcp", apel("verifica_text", `{"text":"Text cu cazăx."}`))))
+	if !strings.Contains(fmt.Sprint(r["necunoscute"]), "cazăx") || r["text_corectat"] != nil || r["text"] != nil {
+		t.Errorf("verificarea integrată: %v", r)
+	}
+	argsTextLung := fmt.Sprintf(`{"text":%q}`, strings.Repeat("ă", 20_001))
+	if r := rezultat(t, cerere(t, h, "POST", "/mcp", apel("verifica_text", argsTextLung))); r["isError"] != true {
+		t.Errorf("verifica_text a acceptat 20.001 caractere")
+	}
+	r = structurat(t, rezultat(t, cerere(t, h, "POST", "/mcp", apel("cauta_regula", `{"interogare":"cratimă","max":1}`))))
+	if r["norme_doom"] != nil {
+		t.Errorf("răspunsul implicit conține norme DOOM: %v", r)
+	}
+	r = structurat(t, rezultat(t, cerere(t, h, "POST", "/mcp", apel("cauta_regula", `{"interogare":"cratima","max":1,"norme_doom":true}`))))
+	norme, _ := r["norme_doom"].([]any)
+	if len(norme) != 1 || !strings.Contains(fmt.Sprint(norme), "Regulă inventată despre cratimă.") || len(r["reguli"].([]any)) != 1 {
+		t.Errorf("răspunsul cu norme DOOM: %v", r)
+	}
+	for _, args := range []string{
+		`{"interogare":"cratimă","norme_doom":null}`,
+		`{"interogare":"cratimă","norme_doom":"true"}`,
+	} {
+		r := rezultat(t, cerere(t, h, "POST", "/mcp", apel("cauta_regula", args)))
+		if r["isError"] != true {
+			t.Errorf("%s: aștept eroare de unealtă, am %v", args, r)
+		}
+	}
+	if strings.Contains(jurnal.String(), "casă") {
+		t.Fatalf("cuvântul căutat a ajuns în jurnal: %s", &jurnal)
+	}
+	inregistratCuvant := false
+	inregistrateNorme := false
+	inregistratText := false
+	for len(stat.coada) > 0 {
+		e := <-stat.coada
+		if e.Cuvant != "" && e.Nume != "cauta_cuvant" && e.Nume != "cauta_dex" || strings.Contains(fmt.Sprint(e.date()), "cazăx") || e.Interogare == "cratima" {
+			t.Errorf("cuvântul căutat a ajuns la statistici: %+v", e)
+		}
+		inregistratCuvant = inregistratCuvant || e.Nume == "cauta_cuvant"
+		inregistrateNorme = inregistrateNorme || e.Nume == "cauta_regula" && e.Interogare == "" && e.Rezultate > 0
+		inregistratText = inregistratText || e.Nume == "verifica_text"
+	}
+	if !inregistratCuvant || !inregistrateNorme || !inregistratText {
+		t.Errorf("statisticile nu au primit evenimentele noi: cuvânt %t, norme %t, verificare %t", inregistratCuvant, inregistrateNorme, inregistratText)
+	}
+	t.Run("compatibilitate", func(t *testing.T) {
+		baza, inchideBaza, err := deschideMCPPublic(col, dictionar, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(inchideBaza)
+		vechi := Server(Config{Public: baza, Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
+		const cerereLista = `{"jsonrpc":"2.0","id":9,"method":"tools/list"}`
+		vechiLista := rezultat(t, cerere(t, vechi, "POST", "/mcp", cerereLista))
+		nouLista := rezultat(t, cerere(t, h, "POST", "/mcp", cerereLista))
+		schemeNoi := map[string]map[string]any{}
+		for _, intrare := range nouLista["tools"].([]any) {
+			u := intrare.(map[string]any)
+			schemeNoi[u["name"].(string)] = u["inputSchema"].(map[string]any)
+		}
+		for _, intrare := range vechiLista["tools"].([]any) {
+			u := intrare.(map[string]any)
+			nume := u["name"].(string)
+			schema := schemeNoi[nume]
+			if nume == "cauta_regula" && schema != nil {
+				delete(schema["properties"].(map[string]any), "norme_doom")
+			}
+			if !reflect.DeepEqual(schema, u["inputSchema"]) {
+				t.Errorf("schema existentă pentru %s s-a schimbat: %v", nume, schema)
+			}
+		}
+		for _, caz := range []struct{ unealta, argumente string }{
+			{"verifica_greseli", `{"text":"Aşa sînt ."}`},
+			{"verifica_greseli", `{"text":123}`},
+			{"cauta_regula", `{"interogare":"cratima","max":2}`},
+			{"cauta_regula", `{"interogare":"RO-TIP-027"}`},
+			{"cauta_regula", `{"interogare":"cratima","max":null}`},
+			{"cauta_regula", `{"interogare":"cratima","max":"2"}`},
+			{"cauta_regula", `{"interogare":""}`},
+			{"cauta_dex", `{"cuvant":"casa"}`},
+			{"cauta_dex", `{"cuvant":"cladire locuit","in_definitii":true}`},
+			{"cauta_dex", `{"cuvant":"casa","in_definitii":null}`},
+			{"cauta_dex", `{"cuvant":[]}`},
+		} {
+			corp := apel(caz.unealta, caz.argumente)
+			a := cerere(t, vechi, "POST", "/mcp", corp)
+			b := cerere(t, h, "POST", "/mcp", corp)
+			if a.Code != b.Code || !bytes.Equal(a.Body.Bytes(), b.Body.Bytes()) {
+				t.Errorf("%s cu %s: înainte %d %s, cu index %d %s", caz.unealta, caz.argumente, a.Code, a.Body, b.Code, b.Body)
+			}
+		}
+	})
 }
 
 func TestVerificaGreseli(t *testing.T) {
@@ -499,7 +748,8 @@ func TestDoarChatGPT(t *testing.T) {
 
 func TestEvenimente(t *testing.T) {
 	init := `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"clientInfo":{"name":"openai-mcp","version":"1.0"}}}`
-	if e, ok := evenimentDin([]byte(init), nil, "python-httpx/0.27", "1.2.3.4"); !ok || e.Nume != "initialize" || e.Client != "openai-mcp" || e.IP != "1.2.3.4" {
+	if e, ok := evenimentDin([]byte(init), nil, "python-httpx/0.27", "1.2.3.4"); !ok || e.Nume != "initialize" || e.IP != "1.2.3.4" ||
+		!reflect.DeepEqual(e.date(), map[string]any{"client": "openai-mcp", "tip": "client"}) {
 		t.Errorf("initialize: %+v", e)
 	}
 	ver := `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"verifica_greseli","arguments":{"text":"Aşa șî aşa"}}}`
@@ -518,7 +768,8 @@ func TestEvenimente(t *testing.T) {
 		t.Errorf("cauta_regula: %+v", e)
 	}
 	lista := `{"jsonrpc":"2.0","id":4,"method":"tools/list"}`
-	if e, ok := evenimentDin([]byte(lista), nil, "claude-code/2.1.3 (cli)", ""); !ok || e.Nume != "tools/list" || e.Client != "claude-code" {
+	if e, ok := evenimentDin([]byte(lista), nil, "claude-code/2.1.3 (cli)", ""); !ok || e.Nume != "tools/list" ||
+		!reflect.DeepEqual(e.date(), map[string]any{"client": "claude-code", "tip": "client"}) {
 		t.Errorf("tools/list: %+v", e)
 	}
 	for _, m := range []string{`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"altceva"}}`, `{"jsonrpc":"2.0","method":"notifications/initialized"}`, `nu e json`} {

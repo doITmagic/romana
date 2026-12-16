@@ -20,24 +20,14 @@ const MaxCaracterePublic = 200_000
 // MaxInterogare: cea mai lungă interogare primită de cauta_regula.
 const MaxInterogare = 200
 
-const descriereGreseli = `Găsește greșelile sigure dintr-un text în română, adică cele care nu depind de context: ` +
-	`ș și ț scrise cu sedilă (ş, ţ) în loc de virgulă, grafia veche cu „î” în interiorul cuvântului și „sînt” (înlocuite din 1993 de „â” și „sunt”), ` +
-	`formele „vroiam, vroiai…” în loc de „voiam, voiai…”, spațiul dinaintea semnelor de punctuație și spațiile duble. ` +
-	`Limite: cel mult 200.000 de caractere pe apel (un text mai lung se trimite pe bucăți); cel mult 200 de greșeli descrise pe răspuns; ` +
-	`de la aceeași adresă IP, cel mult 2.000 de apeluri pe zi (UTC). ` +
-	`Întoarce text_corectat, adică textul primit cu toate aceste greșeli corectate, chiar și când lista e tăiată. ` +
-	`Pentru fiecare greșeală: fragmentul, propunerea, linia, contextul (fragmentul cu câteva cuvinte din jur, pentru căutare și înlocuire), ` +
-	`un mesaj care explică greșeala cu sursa, ID-ul regulii (RO-<PIL>-<NNN>), poziția în octeți UTF-8 (inceput, sfarsit) ` +
-	`și, uneori, o notă despre excepții (de exemplu citatul exact sau un nume propriu turcesc); dacă nota se aplică, păstrează forma originală. ` +
-	`Când sunt mai mult de 200 de greșeli, „trunchiat” spune câte erau în total. ` +
-	`Nu verifică ortografia cuvintelor, acordul, sensul, coerența sau stilul: un raport gol nu înseamnă un text corect.`
+// MaxCuvantPublic este limita în caractere a căutării combinate.
+const MaxCuvantPublic = 100
 
-const descriereRegula = `Caută în cele 854 de reguli ale proiectului romana pentru scrisul în română (gramatică, semantică, stilistică, coerență, tipografie, calcuri), ` +
-	`fiecare cu nivelul ei (normă, recomandare, disputat…), exemplul greșit și cel corect, explicația și sursa. ` +
-	`Interogarea poate fi un ID (RO-TIP-027) sau câteva cuvinte („virgula înainte de și”, „a face sens”); diacriticele și terminațiile nu contează. ` +
-	`Întoarce cel mult „max” reguli (implicit 5, cel mult 10), cu textul complet și legătura spre fișierul sursă, plus câte s-au potrivit în total. ` +
-	`Limite: interogarea are cel mult 200 de caractere; cel mult 10 reguli pe răspuns; de la aceeași adresă IP, cel mult 600 de reguli diferite pe zi (UTC). ` +
-	`Folosește-o când ai nevoie de regula exactă și de sursa ei, de exemplu ca să justifici o corectură sau ca să afli dacă o formă e acceptată.`
+const descriereGreseli = `Corectează greșelile sigure și întoarce textul corectat (Limite: 200000 caractere, 200 observații).
+{"text":"Am  venit."}`
+
+const descriereRegula = `Caută regula de scriere și sursa după ID sau subiect (Limite: 200 caractere, 10 reguli).
+{"interogare":"cratimă"}`
 
 var listaPublica = []unealta{
 	{
@@ -51,29 +41,33 @@ var listaPublica = []unealta{
 		Name:        "cauta_regula",
 		Title:       "Caută o regulă de scriere",
 		Description: descriereRegula,
-		InputSchema: map[string]any{
-			"type": "object",
-			"properties": map[string]any{
-				"interogare": map[string]any{"type": "string", "maxLength": MaxInterogare, "description": "Un ID de regulă (RO-TIP-027) sau câteva cuvinte despre problema căutată, cel mult 200 de caractere."},
-				"max":        map[string]any{"type": "integer", "minimum": 1, "maximum": 10, "description": "Câte reguli să întoarcă (implicit 5)."},
-			},
-			"required": []string{"interogare"},
-		},
+		InputSchema: schemaRegula(false),
 		Annotations: doarCitire("Caută o regulă de scriere"),
 	},
 }
 
-const instructiuniPublice = "Unelte pentru texte în limba română, din proiectul open source romana (https://github.com/doITmagic/romana). " +
-	"verifica_greseli găsește greșelile sigure (diacritice cu sedilă, grafia veche cu „î”, câteva forme greșite, spațierea), " +
-	"iar cauta_regula dă regula exactă, cu nivelul și sursa ei. " +
-	"Limite: cel mult 200.000 de caractere pe text; de la aceeași adresă IP, cel mult 2.000 de apeluri și 600 de reguli diferite pe zi (UTC). " +
-	"Uneltele nu țin locul propriei lecturi: sensul, acordul, coerența și stilul le judeci tu, iar un raport gol nu înseamnă un text corect. " +
-	"Dacă ai la dispoziție skillul „romana”, urmează-l; regulile lui sunt aceleași cu cele din cauta_regula."
+func schemaRegula(cuNorme bool) map[string]any {
+	proprietati := map[string]any{
+		"interogare": map[string]any{"type": "string", "maxLength": MaxInterogare, "description": "Un ID de regulă (RO-TIP-027) sau câteva cuvinte despre problema căutată, cel mult 200 de caractere."},
+		"max":        map[string]any{"type": "integer", "minimum": 1, "maximum": 10, "description": "Câte reguli să întoarcă (implicit 5)."},
+	}
+	if cuNorme {
+		proprietati["norme_doom"] = map[string]any{
+			"type": "boolean", "default": false,
+			"description": "Adaugă fragmente din normele introductive ale DOOM 3 care se potrivesc interogării, cel mult max și niciodată mai mult de 5.",
+		}
+	}
+	return map[string]any{"type": "object", "properties": proprietati, "required": []string{"interogare"}}
+}
+
+const instructiuniPublice = "Pentru română, verifica_greseli corectează până la 200.000 de caractere, iar cauta_regula explică norma. Plafon zilnic de 2.000 de apeluri pe IP."
 
 // Public e setul de unelte al serverului public. Se folosește prin
 // Proceseaza, din orice transport HTTP.
 type Public struct {
+	feedback  func(context.Context, string, string, string) error
 	dictionar *dex.DictionarPublic
+	cuvinte   *dex.CuvintePublic
 	reguli    *reguli.Colectie
 	versiune  string
 }
@@ -104,12 +98,35 @@ func NouPublicCuDictionar(r *reguli.Colectie, versiune string, d *dex.DictionarP
 	return p
 }
 
+// NouPublicCuCuvinte adaugă căutarea combinată peste cele două baze publice.
+// Apelantul închide bazele.
+func NouPublicCuCuvinte(r *reguli.Colectie, versiune string, d *dex.DictionarPublic, c *dex.CuvintePublic) *Public {
+	p := NouPublicCuDictionar(r, versiune, d)
+	p.cuvinte = c
+	return p
+}
+
 // AreDictionar spune dacă serverul oferă unealta cauta_dex.
 func (p *Public) AreDictionar() bool {
 	return p.dictionar != nil
 }
 
+// AreCuvinte spune dacă serverul oferă unealta publică cauta_cuvant.
+func (p *Public) AreCuvinte() bool {
+	return p.AreDictionar() && p.cuvinte != nil
+}
+
 func (p *Public) unelte() []unealta {
+	lista := p.unelteLingvistice()
+	if p.AreFeedback() {
+		lista = append(lista[:len(lista):len(lista)], feedbackPublic())
+	}
+	return lista
+}
+
+func (p *Public) AreFeedback() bool { return p.feedback != nil }
+
+func (p *Public) unelteLingvistice() []unealta {
 	if !p.AreDictionar() {
 		return listaPublica
 	}
@@ -118,18 +135,38 @@ func (p *Public) unelte() []unealta {
 		"type": "boolean", "default": false,
 		"description": "Caută definițiile care conțin toți termenii și ordonează rezultatele după relevanță.",
 	}
-	return append(listaPublica[:len(listaPublica):len(listaPublica)], unealta{
+	lista := append(listaPublica[:len(listaPublica):len(listaPublica)], unealta{
 		Name: "cauta_dex", Title: "Caută în DEX",
-		Description: "Caută un cuvânt-titlu în DEX ’96 și ’98. Pentru o temă, pune termenii în „cuvant” și setează „in_definitii” la true. În acest mod caută definițiile care conțin toți termenii și le ordonează după relevanță. Ambele moduri acceptă termeni cu sau fără diacritice și întorc cel mult 10 definiții cu surse. Lipsa unui rezultat nu dovedește o greșeală. Pentru ortografia actuală consultă separat DOOM.",
+		Description: `Pentru definiții din DEX ’96 și ’98, după cuvântul-titlu sau după termenii din definiții.
+{"cuvant":"casă"}`,
 		InputSchema: schemaDex,
 		Annotations: doarCitire("Caută în DEX"),
 	})
+	if p.AreCuvinte() {
+		for i := range lista {
+			if lista[i].Name == "cauta_regula" {
+				lista[i].InputSchema = schemaRegula(true)
+				break
+			}
+		}
+		schemaCuvant := schemaMax("cuvant", "Un singur cuvânt sau o singură expresie, pe un rând, de cel mult 100 de caractere.", MaxCuvantPublic)
+		schemaCuvant["properties"].(map[string]any)["sectiuni"] = map[string]any{
+			"type": "array", "uniqueItems": true, "minItems": 1, "maxItems": 4,
+			"items":       map[string]any{"type": "string", "enum": []string{"dex", "doom", "forme", "relatii"}},
+			"description": "Limitează răspunsul la secțiunile alese. Dacă lipsește, întoarce toate secțiunile disponibile.",
+		}
+		lista = append(lista, unealta{
+			Name: "cauta_cuvant", Title: "Caută un cuvânt sau o expresie",
+			Description: `Pentru a consulta împreună articole DOOM 3, definiții DEX, forme și relații ale unui cuvânt sau ale unei expresii.
+{"cuvant":"casă"}`,
+			InputSchema: schemaCuvant,
+			Annotations: doarCitire("Caută un cuvânt sau o expresie"),
+		}, verificaTextPublic())
+	}
+	return lista
 }
 
 func (p *Public) instructiuni() string {
-	if p.AreDictionar() {
-		return instructiuniPublice + " cauta_dex oferă definiții din DEX ’96 și ’98. Pentru a căuta termeni în textul definițiilor setează in_definitii la true. Păstrează atribuirea și indică ediția."
-	}
 	return instructiuniPublice
 }
 
@@ -141,6 +178,35 @@ func (p *Public) apel(ctx context.Context, nume string, argumente json.RawMessag
 		}
 	}()
 	switch nume {
+	case "trimite_feedback":
+		if !p.AreFeedback() {
+			return nil, false
+		}
+		return p.trimiteFeedback(ctx, argumente), true
+	case "verifica_text":
+		if !p.AreCuvinte() {
+			return nil, false
+		}
+		return p.verificaIntegrat(ctx, argumente), true
+	case "cauta_cuvant":
+		if !p.AreCuvinte() {
+			return nil, false
+		}
+		var args map[string]json.RawMessage
+		errArgs := json.Unmarshal(argumente, &args)
+		cuvant, ok := argumentText(args["cuvant"])
+		if errArgs != nil || !ok || utf8.RuneCountInString(cuvant) > MaxCuvantPublic || strings.ContainsAny(cuvant, "\r\n") {
+			return rezultatEroare(fmt.Sprintf("Trimite un cuvânt sau o expresie de cel mult %d de caractere, pe un singur rând.", MaxCuvantPublic)), true
+		}
+		sectiuni, err := argumentSectiuni(args["sectiuni"])
+		if err != nil {
+			return rezultatEroare(err.Error()), true
+		}
+		r, err := p.cuvinte.Cauta(ctx, p.dictionar, cuvant, sectiuni...)
+		if err != nil {
+			return rezultatEroare("Dicționarele nu au putut fi consultate."), true
+		}
+		return rezultatOk(r), true
 	case "cauta_dex":
 		if p.dictionar == nil {
 			return nil, false
@@ -175,26 +241,50 @@ func (p *Public) apel(ctx context.Context, nume string, argumente json.RawMessag
 		obs, total, corectat := lint.VerificaSiCorecteaza(text, MaxObservatii)
 		return rezultatOk(raportGreseli(obs, total, corectat)), true
 	case "cauta_regula":
-		interogare, ok := argument(argumente, "interogare")
-		if !ok {
+		var args map[string]json.RawMessage
+		errArgs := json.Unmarshal(argumente, &args)
+		interogare, ok := argumentText(args["interogare"])
+		if errArgs != nil || !ok {
 			return rezultatEroare("argumentul „interogare” lipsește sau nu e un text nevid"), true
 		}
 		if n := utf8.RuneCountInString(interogare); n > MaxInterogare {
 			return rezultatEroare(fmt.Sprintf("interogarea are %d de caractere; limita e %d (un ID sau câteva cuvinte)", n, MaxInterogare)), true
 		}
-		max, err := argumentMax(argumente)
+		max, err := argumentMax(args["max"])
 		if err != nil {
 			return rezultatEroare(err.Error()), true
+		}
+		cuNorme := false
+		switch string(args["norme_doom"]) {
+		case "", "false":
+		case "true":
+			if !p.AreCuvinte() {
+				return rezultatEroare("Normele din DOOM 3 nu sunt disponibile pe acest server."), true
+			}
+			cuNorme = true
+		default:
+			return rezultatEroare("argumentul „norme_doom” trebuie să fie boolean (true sau false)"), true
 		}
 		gasite, total := p.reguli.Cauta(interogare, max)
 		if gasite == nil {
 			gasite = []reguli.Regula{}
 		}
-		return rezultatOk(map[string]any{
+		r := map[string]any{
 			"interogare": strings.TrimSpace(interogare),
 			"total":      total,
 			"reguli":     gasite,
-		}), true
+		}
+		if cuNorme {
+			norme, err := p.cuvinte.CautaNorme(ctx, interogare, max)
+			if err != nil {
+				return rezultatEroare("Normele din DOOM 3 nu au putut fi consultate."), true
+			}
+			if norme == nil {
+				norme = []dex.NormaDOOM{}
+			}
+			r["norme_doom"] = norme
+		}
+		return rezultatOk(r), true
 	default:
 		return nil, false
 	}
@@ -227,13 +317,8 @@ func raportGreseli(obs []lint.Observatie, total int, corectat string) raport {
 }
 
 // argumentMax citește „max” (opțional): un întreg între 1 și 10, implicit 5.
-func argumentMax(brut json.RawMessage) (int, error) {
-	var m map[string]json.RawMessage
-	if json.Unmarshal(brut, &m) != nil {
-		return 5, nil
-	}
-	v, ok := m["max"]
-	if !ok || string(v) == "null" {
+func argumentMax(v json.RawMessage) (int, error) {
+	if v == nil || string(v) == "null" {
 		return 5, nil
 	}
 	var n int
@@ -241,4 +326,27 @@ func argumentMax(brut json.RawMessage) (int, error) {
 		return 0, fmt.Errorf("argumentul „max” trebuie să fie un întreg între 1 și 10")
 	}
 	return n, nil
+}
+
+func argumentSectiuni(v json.RawMessage) ([]string, error) {
+	if v == nil {
+		return nil, nil
+	}
+	var sectiuni []string
+	if json.Unmarshal(v, &sectiuni) != nil || len(sectiuni) == 0 || len(sectiuni) > 4 {
+		return nil, fmt.Errorf("argumentul „sectiuni” cere o listă cu una până la patru secțiuni")
+	}
+	vazute := make(map[string]bool, len(sectiuni))
+	for _, s := range sectiuni {
+		switch s {
+		case "dex", "doom", "forme", "relatii":
+		default:
+			return nil, fmt.Errorf("secțiunile acceptate sunt „dex”, „doom”, „forme” și „relatii”")
+		}
+		if vazute[s] {
+			return nil, fmt.Errorf("fiecare secțiune se poate cere o singură dată")
+		}
+		vazute[s] = true
+	}
+	return sectiuni, nil
 }

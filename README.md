@@ -71,7 +71,7 @@ codex plugin add romana@romana
 
 Then [install the binary](#the-romana-binary) and add the server by hand to `~/.codex/config.toml`, as under [MCP server only](#mcp-server-only).
 
-**claude.ai** (web and desktop app): Customize → Plugins → Add → **Add marketplace** → *Add from a repository* → `doITmagic/romana` → Sync, then **Add** on Romana. With *Sync automatically* on, new versions arrive by themselves. You get the skill and the [public MCP server](#public-mcp-server) (`verifica_greseli`, `cauta_regula`); the local dictionary server and the hook need the binary, so they do not run there.
+**claude.ai** (web and desktop app): Customize → Plugins → Add → **Add marketplace** → *Add from a repository* → `doITmagic/romana` → Sync, then **Add** on Romana. With *Sync automatically* on, new versions arrive by themselves. You get the skill and the [public MCP server](#public-mcp-server). The local dictionary server and the hook need the binary, so they do not run there.
 
 **ChatGPT** (plugins for Codex): Plugins → Add → *Upload plugin archive*, with [`romana-plugin.zip`](https://github.com/doITmagic/romana/releases/latest/download/romana-plugin.zip) from the latest release, then *Install*. The archive holds the skill and the [public MCP server](#public-mcp-server), without the local dictionary and the hook.
 
@@ -87,14 +87,20 @@ No binary and no network.
 
 ### Public MCP server
 
-`https://mcp.doitmagic.ro/mcp` (Streamable HTTP), free, read-only, nothing to install, open to any AI assistant. Two tools that need no dictionary:
+`https://mcp.doitmagic.ro/mcp` (Streamable HTTP) is free and open to any AI assistant. Two tools need no dictionary.
+
+The optional `trimite_feedback` tool records an agent’s assessment using preset options only. It writes the UTC time, tool name, option and optional verified DEX headword to a private JSONL file. To enable it, mount a private writable directory for the container user via `ROMANA_FEEDBACK_DIR` and `deploy/mcp/docker-compose.feedback.yml`. The server accepts up to ten ratings per IP per UTC day per running instance. Archive the file before it reaches 10 MiB to keep accepting new ratings.
 
 - `verifica_greseli`: the errors that do not depend on context (ș and ț with a cedilla, the old spelling with „î” inside words and „sînt”, „vroiam”, spaces before punctuation and double spaces). It returns `text_corectat`, the whole text with these errors corrected, and each error with its line, the surrounding words (`context`), the fix, the rule and its source;
 - `cauta_regula`: the 854 rules of the skill, by ID (`RO-TIP-027`) or by words („a face sens”), with level, examples and source.
 
 **Limits:** at most 200,000 characters per call (send a longer text in parts); at most 200 itemized errors per response, while `text_corectat` covers all of them; a rule query of at most 200 characters and at most 10 rules per response; from the same IP address, at most 2,000 calls and 600 distinct rules per day (UTC) and 10 requests per second.
 
-Servers configured with a [filtered dictionary](#building-the-filtered-dictionary) also offer `cauta_dex`. Check the tool list for availability. The full `cauta_cuvant` lookup stays with the [local binary](#mcp-server-only).
+Servers configured with a [filtered dictionary](#building-the-filtered-dictionary) also offer `cauta_dex`. Use `tools/list` to discover optional capabilities. Existing calls keep their arguments and response formats.
+
+With the additional word index, use `cauta_cuvant` with `{"cuvant":"case","sectiuni":["doom","forme"]}` for spelling and inflections. Omit `sectiuni` to include DEX definitions and lexical relations. Use `norme_doom: true` in `cauta_regula` for introductory DOOM 3 excerpts.
+
+Use `verifica_text` for a selective report on up to 20,000 characters. Supply up to five terms from the text in `atentie` to investigate possible ambiguities. Only `observatii` are mechanical corrections. Unknown words and variants need review. Contextual hints use local lexical relations and full-text ranking around the first occurrence. An empty report cannot establish correctness.
 
 **ChatGPT:** install [`romana-plugin.zip`](https://github.com/doITmagic/romana/releases/latest/download/romana-plugin.zip) as above; the archive already includes the server.
 
@@ -223,7 +229,7 @@ Tips:
 - **Say what you want done:** *write* („scrie”, „rescrie”, „tradu”), *correct* („corectează”) or *check* („verifică”, „e corect?”). Each mode changes the text differently; „verifică” never rewrites it.
 - **Say who will read it** if it matters (press, marketing, an e-mail, an interface, documentation): the register follows.
 - **Ask for the rules** („cu regulile aplicate”) when you want to see why something changed; every rule has an ID you can look up later.
-- **The public server is not a dictionary.** It knows the sure errors and the rules, not every word. For word lookups install the [local binary](#mcp-server-only).
+- **Dictionary coverage varies.** Check the server’s tool list. Missing entries alone cannot establish an error.
 
 ## See it work
 
@@ -427,6 +433,10 @@ To enable `cauta_dex` on any `romana-public` instance, set `ROMANA_DEX_PUBLIC` t
 For Docker Compose, use both `-f deploy/mcp/docker-compose.yml -f deploy/mcp/docker-compose.dex.yml` with that variable set on the host. Give the container user read access to the filtered file. The override mounts just that file read-only. Recreate the container when replacing it.
 
 Call `cauta_dex` with `{"cuvant":"casă"}`. It searches headwords with or without diacritics, exact spelling first, returning up to ten definitions with edition, attribution and license. Use the base form. An empty result only means the headword was absent from these editions.
+
+Build the optional word index offline with `go run ./cmd/romana-cuvinte -baza dex.sqlite -pdf doom3.pdf -norme complet.txt -destinatie cuvinte.sqlite`. Use the full local import as input, Poppler's pdftohtml and pdftocairo, the 2021 print layout (PDF pages 215–1140) and the saved introductory study with section anchors. Extraction is automatic and can miss accents or entry boundaries. Keep the input files and generated databases out of Git.
+
+Set `ROMANA_CUVINTE_PUBLIC` to the absolute index path alongside `ROMANA_DEX_PUBLIC`. Add `-f deploy/mcp/docker-compose.cuvinte.yml` after the base and DEX Compose files. Both mounts are read-only and must be readable by the container user. Only individual entries and excerpts are served. All linguistic queries use local files. Usage statistics and ChatGPT address updates operate independently. For diagnostics, statistics include call status and may include a single exact lowercase headword from a direct dictionary lookup.
 
 To find a term by topic, use `{"cuvant":"cladire locuinta","in_definitii":true}`. The public SQLite schema 2 adds an FTS5 index built exclusively from the filtered definitions. Results contain all search terms in any order, ranked by relevance. Regenerate older exports before enabling the tool.
 

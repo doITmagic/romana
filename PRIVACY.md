@@ -20,20 +20,22 @@ The skill is a set of instructions and reference files that the AI assistant rea
 
 ## The public MCP server (`mcp.doitmagic.ro`)
 
-When your AI assistant calls one of the server's tools, it sends the server the text to check (`verifica_greseli`) or the words to look up (`cauta_regula`). The server:
+The language tools receive text for review (`verifica_greseli` or `verifica_text`), dictionary terms (`cauta_cuvant` or `cauta_dex`), or rule queries (`cauta_regula`). The server handles checked texts as follows.
 
 - **processes them in memory** to compute the answer and keeps nothing: no copy of the text, no database, no log of requests;
 - **does not use the texts** for anything else, such as training or profiling; only the counts described below are kept;
-- **runs in a container on a server rented from Hetzner Online GmbH** in Germany, which stores no content of the requests.
+- **runs in a container on a server rented from Hetzner Online GmbH** in Germany.
+
+The optional `trimite_feedback` tool stores the time, a tool name, a preset assessment code and an optional verified DEX headword in a separate private file. Feedback accepts no free text. The feedback file contains no IP addresses, checked texts or conversation excerpts. Feedback is excluded from usage analytics.
 
 The web proxy in front of the server, shared with the other sites on the same machine, keeps the usual access log of every web request: IP address, time, the address requested (`/mcp`), the response code and the client name (User-Agent). It does not contain the texts or the queries. The log is used only to keep the server secure and running.
 
 The server limits how many requests it accepts from the same address. For that it keeps, in memory only and never on disk, the IP address with a per-second counter for a few minutes, and with a daily counter (calls and IDs of the rules returned) until midnight UTC.
 
-To see how the server is used and to improve the rules, each call is recorded in our own Umami instance (`stats.doitmagic.ro`, self-hosted on the same server, no third party). A record holds:
+To measure language tool use and improve the rules, we record discovery events and language tool calls in our own Umami instance (`stats.doitmagic.ro`, self-hosted on the same server). We use call status and exact dictionary matches for diagnostics. Direct dictionary lookups can include a single lowercase word matching a returned headword exactly. We exclude phrases, unmatched words, topical searches and terms from checked texts. Records also include the following fields.
 
 - the tool name (or `initialize`, or `tools/list`), the name of the client app (for example `openai-mcp` or `Cursor`, without version or system) and whether that name looks like an automated directory checker (`robot`) or not (`client`);
-- for `cauta_regula`: the query (at most 100 characters), how many rules matched and the IDs of the rules returned;
+- for `cauta_regula`, the query (at most 100 characters, omitted for DOOM requests), how many rules matched and the IDs of the rules returned.
 - for `verifica_greseli`: the length of the text and the IDs of the rules it triggered (for example `RO-TIP-027`), never the text itself;
 - the country, region and city that Umami derives from the IP address. The address itself is not stored: Umami uses it only for that and for an anonymous, salted session hash that changes over time.
 

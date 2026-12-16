@@ -1,0 +1,10 @@
+services:
+  romana-mcp:
+    environment:
+      ROMANA_FEEDBACK: /feedback/feedback.jsonl
+    volumes:
+      - type: bind
+        source: ${ROMANA_FEEDBACK_DIR:?Indică directorul privat de feedback}
+        target: /feedback
+        bind:
+          create_host_path: false

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"log/slog"
 	"net/http"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -13,15 +14,17 @@ import (
 )
 
 // Statistici de folosire, trimise în Umami-ul nostru (stats.doitmagic.ro): un
-// eveniment pentru fiecare initialize, tools/list și apel de unealtă, cu numele
-// uneltei, al aplicației client și tipul ei (robot sau client), interogarea lui
-// cauta_regula și, la verifica_greseli, lungimea textului și regulile găsite.
-// Textul verificat nu
-// pleacă niciodată. Adresa IP merge doar în antetul True-Client-IP, ca Umami
+// eveniment pentru initialize, tools/list și apelurile de unelte urmărite, cu
+// numele uneltei, al aplicației client și tipul ei (robot sau client).
+// Trimite interogarea lui cauta_regula când nu se cer norme DOOM și, la
+// verifica_greseli, lungimea textului și regulile găsite. La căutări directe
+// include doar un cuvânt confirmat exact în rezultat. Adresa IP merge doar în antetul True-Client-IP, ca Umami
 // să afle țara; Umami nu o păstrează.
 
 // eveniment e ce se trimite: Nume e unealta, „initialize” sau „tools/list”.
 type eveniment struct {
+	Stare      string
+	Cuvant     string
 	Nume       string
 	Client     string // clientInfo.name din initialize sau User-Agent, scurtat
 	IP         string // doar pentru țară, în antet
@@ -34,6 +37,12 @@ type eveniment struct {
 
 func (e eveniment) date() map[string]any {
 	d := map[string]any{"client": e.Client, "tip": tipClient(e.Client)}
+	if e.Stare != "" {
+		d["stare"] = e.Stare
+	}
+	if e.Cuvant != "" {
+		d["cuvant"] = e.Cuvant
+	}
 	switch e.Nume {
 	case "cauta_regula":
 		d["interogare"] = e.Interogare
@@ -143,10 +152,12 @@ func (u *umami) trimite(ctx context.Context) {
 	}
 }
 
+var termenStatistic = regexp.MustCompile(`^[a-zăâîșț]{1,50}$`)
+
 // evenimentDin alcătuiește evenimentul din cerere și din răspuns. ok = false
-// pentru mesajele care nu se numără. Din argumente se ia doar interogarea lui
-// cauta_regula și lungimea textului lui verifica_greseli; regulile vin din
-// răspuns.
+// pentru mesajele care nu se numără. Din argumente se ia lungimea textului
+// pentru verifica_greseli și interogarea pentru cauta_regula fără norme DOOM.
+// Identificatorii regulilor vin din răspuns.
 func evenimentDin(cerere, raspuns []byte, userAgent, ip string) (eveniment, bool) {
 	var m struct {
 		Method string `json:"method"`
@@ -155,10 +166,7 @@ func evenimentDin(cerere, raspuns []byte, userAgent, ip string) (eveniment, bool
 			ClientInfo struct {
 				Name string `json:"name"`
 			} `json:"clientInfo"`
-			Arguments struct {
-				Text       string `json:"text"`
-				Interogare string `json:"interogare"`
-			} `json:"arguments"`
+			Arguments json.RawMessage `json:"arguments"`
 		} `json:"params"`
 	}
 	if json.Unmarshal(cerere, &m) != nil {
@@ -175,10 +183,17 @@ func evenimentDin(cerere, raspuns []byte, userAgent, ip string) (eveniment, bool
 		e.Nume = "tools/list"
 	case "tools/call":
 		var r struct {
-			Result struct {
+			Result *struct {
 				IsError    bool `json:"isError"`
 				Structured struct {
-					Total      int `json:"total"`
+					Definitii []struct {
+						Titlu string `json:"titlu"`
+					} `json:"definitii"`
+					Leme []struct {
+						Forma string `json:"forma"`
+					} `json:"leme"`
+					Norme      []json.RawMessage `json:"norme_doom"`
+					Total      int               `json:"total"`
 					Observatii []struct {
 						Regula string `json:"regula"`
 					} `json:"observatii"`
@@ -188,24 +203,70 @@ func evenimentDin(cerere, raspuns []byte, userAgent, ip string) (eveniment, bool
 				} `json:"structuredContent"`
 			} `json:"result"`
 		}
-		_ = json.Unmarshal(raspuns, &r)
+		switch m.Params.Name {
+		case "cauta_dex", "cauta_cuvant", "cauta_regula", "verifica_text", "verifica_greseli":
+			e.Nume = m.Params.Name
+		default:
+			return eveniment{}, false
+		}
+		if json.Unmarshal(raspuns, &r) != nil || r.Result == nil || r.Result.IsError {
+			e.Stare = "eroare"
+			return e, true
+		}
+		e.Stare = "ok"
+		var args struct {
+			Cuvant      string          `json:"cuvant"`
+			InDefinitii json.RawMessage `json:"in_definitii"`
+			Text        string          `json:"text"`
+			Interogare  string          `json:"interogare"`
+			NormeDOOM   json.RawMessage `json:"norme_doom"`
+		}
+		if json.Unmarshal(m.Params.Arguments, &args) != nil {
+			return e, true
+		}
 		var ids []string
 		switch m.Params.Name {
 		case "verifica_greseli":
 			e.Nume = m.Params.Name
-			e.Lungime = utf8.RuneCountInString(m.Params.Arguments.Text)
+			e.Lungime = utf8.RuneCountInString(args.Text)
 			for _, o := range r.Result.Structured.Observatii {
 				ids = append(ids, o.Regula)
 			}
 		case "cauta_regula":
 			e.Nume = m.Params.Name
-			e.Interogare = taie(strings.Join(strings.Fields(m.Params.Arguments.Interogare), " "), 100)
+			switch string(args.NormeDOOM) {
+			case "", "false":
+				e.Interogare = taie(strings.Join(strings.Fields(args.Interogare), " "), 100)
+			}
 			e.Rezultate = r.Result.Structured.Total
+			if e.Rezultate == 0 && len(r.Result.Structured.Norme) == 0 {
+				e.Stare = "fara_rezultate"
+			}
 			for _, x := range r.Result.Structured.Reguli {
 				ids = append(ids, x.ID)
 			}
-		default:
-			return eveniment{}, false
+		case "cauta_cuvant", "cauta_dex":
+			s := r.Result.Structured
+			if len(s.Definitii)+len(s.Leme) == 0 {
+				e.Stare = "fara_rezultate"
+				break
+			}
+			q := args.Cuvant
+			if !termenStatistic.MatchString(q) || string(args.InDefinitii) == "true" {
+				break
+			}
+			for _, d := range s.Definitii {
+				if d.Titlu == q {
+					e.Cuvant = d.Titlu
+					break
+				}
+			}
+			for _, l := range s.Leme {
+				if l.Forma == q {
+					e.Cuvant = l.Forma
+					break
+				}
+			}
 		}
 		e.Reguli = taie(unice(ids), 200)
 	default:

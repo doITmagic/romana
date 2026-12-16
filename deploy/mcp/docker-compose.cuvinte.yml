@@ -1,0 +1,11 @@
+services:
+  romana-mcp:
+    environment:
+      ROMANA_CUVINTE_PUBLIC: /date/cuvinte.sqlite
+    volumes:
+      - type: bind
+        source: ${ROMANA_CUVINTE_PUBLIC:?Indică indexul creat cu cmd/romana-cuvinte}
+        target: /date/cuvinte.sqlite
+        read_only: true
+        bind:
+          create_host_path: false

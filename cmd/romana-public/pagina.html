@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="dark">
 <title>romana: server MCP pentru texte în limba română</title>
-<meta name="description" content="Serverul MCP public al proiectului romana: verifică greșelile sigure din textele în română, întoarce textul corectat și caută în cele 854 de reguli. Gratuit, doar de citire, fără cont.">
+<meta name="description" content="Serverul MCP public al proiectului romana: verifică greșelile sigure din textele în română, întoarce textul corectat și caută în cele 854 de reguli. Gratuit, fără cont.">
 <link rel="icon" type="image/png" href="/favicon.ico">
 <style>
 /* culorile și fonturile site-ului doitmagic.ro; fără resurse externe (CSP) */
@@ -224,10 +224,10 @@ footer a:hover { color: #fff; }
 <img src="/icon.png" alt="Pictograma romana" width="88" height="88">
 <span class="eticheta">Server MCP public · DO IT MAGIC SOFTWARE</span>
 <h1>romana</h1>
-<p class="subtitlu">Server MCP pentru texte în limba română. Verifică greșelile sigure și caută în 854 de reguli de scriere.{{if .}} Oferă și definiții din DEX ’96 și ’98.{{end}}</p>
+<p class="subtitlu">Server MCP pentru texte în limba română. Verifică greșelile sigure și caută în 854 de reguli de scriere.{{if .AreDictionar}} Oferă și definiții din DEX ’96 și ’98.{{end}}</p>
 <ul class="insigne">
 <li>Gratuit</li>
-<li>Doar de citire</li>
+{{if .AreFeedback}}<li>Feedback opțional</li>{{else}}<li>Doar de citire</li>{{end}}
 <li>Fără cont</li>
 <li>Open source</li>
 </ul>
@@ -252,12 +252,31 @@ footer a:hover { color: #fff; }
 <h3>cauta_regula</h3>
 <p>Caută în cele 854 de reguli ale skillului romana, după ID (<code>RO-TIP-027</code>) sau după cuvinte („a face sens”).</p>
 <p>Dă fiecare regulă cu nivelul ei, exemplul greșit și cel corect, explicația și sursa.</p>
+{{if .AreCuvinte}}<p>Cu <code>norme_doom: true</code>, adaugă normele introductive din DOOM 3 care se potrivesc interogării.</p>{{end}}
 </div>
-{{if .}}
+{{if .AreDictionar}}
 <div class="card lat">
 <h3>cauta_dex</h3>
 <p>Caută forma de bază a unui cuvânt sau a unei expresii. Întoarce cel mult 10 definiții din DEX ’96 și ’98, cu ediția și atribuirea către <a href="https://dexonline.ro/">dexonline</a>. Poți căuta și fără diacritice, cu cel mult 200 de caractere.</p>
 <p>Pentru o temă, scrie termenii în <code>cuvant</code> și setează <code>in_definitii</code> la <code>true</code>. Găsește definițiile care conțin toți termenii și le ordonează după relevanță.</p>
+</div>
+{{end}}
+{{if .AreCuvinte}}
+<div class="card lat">
+<h3>cauta_cuvant</h3>
+<p>Caută un cuvânt sau o expresie de cel mult 100 de caractere. Pentru lemele găsite, întoarce definiții DEX, articole individuale din DOOM 3, forme flexionare și relații lexicale, după disponibilitate.</p>
+<p>Prin <code>sectiuni</code> poți alege ce primești: <code>dex</code>, <code>doom</code>, <code>forme</code> și <code>relatii</code>.</p>
+</div>
+<div class="card lat">
+<h3>verifica_text</h3>
+<p>Semnalează greșelile sigure, cuvintele necunoscute și cazurile discutabile sau cu variante. Prin <code>atentie</code> poți marca cel mult cinci cuvinte sau expresii din text care ridică un dubiu. Primești o fișă când există indicii sau alternative. Textul are cel mult 20.000 de caractere.</p>
+<p>Fișele pot include legături între sensuri și sinonime din indexul local, fără apeluri externe.</p>
+</div>
+{{end}}
+{{if .AreFeedback}}
+<div class="card lat">
+<h3>trimite_feedback</h3>
+<p>Agentul poate spune ce i-a fost util sau ce i-a lipsit, de exemplu mai multe exemple ori surse. Alege o opțiune prestabilită. Fișierul privat păstrează data, unealta, opțiunea și, dacă agentul îl indică, un cuvânt confirmat în DEX. Se acceptă cel mult 10 opinii pe zi de la aceeași adresă IP.</p>
 </div>
 {{end}}
 </div>
@@ -316,7 +335,7 @@ url = "https://mcp.doitmagic.ro/mcp"</code></pre>
 <p class="nota">Pentru Cursor, VS Code și GitHub Copilot, vezi <a href="https://github.com/doITmagic/romana#public-mcp-server">README</a>.</p>
 
 <h2>Confidențialitate</h2>
-<p>Textele verificate rămân în memorie doar cât se calculează răspunsul și nu se păstrează. Statisticile de folosire înregistrează unealta, aplicația clientă, țara, interogările către <code>cauta_regula</code> și ID-urile regulilor găsite, nu textele. Detaliile sunt la <a href="https://doitmagic.ro/romana/confidentialitate/">confidențialitate</a> și <a href="https://doitmagic.ro/romana/conditii/">condiții</a>.</p>
+<p>Textele verificate rămân în memorie doar cât se calculează răspunsul și nu se păstrează. Statisticile de folosire înregistrează unealta, aplicația clientă, țara, interogările către <code>cauta_regula</code>{{if .AreCuvinte}} fără opțiunea <code>norme_doom: true</code>{{end}} și ID-urile regulilor găsite, nu textele. Pentru diagnostic înregistrăm starea apelului.{{if .AreDictionar}} La căutarea directă în dicționar putem păstra un singur cuvânt scris cu minuscule dacă apare exact ca intrare în rezultat. Excludem expresiile și căutările tematice.{{end}} Detaliile sunt la <a href="https://doitmagic.ro/romana/confidentialitate/">confidențialitate</a> și <a href="https://doitmagic.ro/romana/conditii/">condiții</a>.</p>
 </section>
 
 <section class="panou" id="en" lang="en">
@@ -333,12 +352,31 @@ url = "https://mcp.doitmagic.ro/mcp"</code></pre>
 <h3>cauta_regula</h3>
 <p>Searches the 854 rules of the romana skill, by ID (<code>RO-TIP-027</code>) or by words („a face sens”).</p>
 <p>Gives each rule with its level, the wrong and the correct example, the explanation and the source.</p>
+{{if .AreCuvinte}}<p>Set <code>norme_doom: true</code> to include matching introductory rules from DOOM 3.</p>{{end}}
 </div>
-{{if .}}
+{{if .AreDictionar}}
 <div class="card lat">
 <h3>cauta_dex</h3>
 <p>Looks up a headword or expression. Returns up to 10 definitions from DEX ’96 and ’98 with the edition and attribution to <a href="https://dexonline.ro/">dexonline</a>. Queries may be up to 200 characters, and diacritics are optional.</p>
 <p>To search for a topic, put the terms in <code>cuvant</code> and set <code>in_definitii</code> to <code>true</code>. Finds definitions containing all terms and ranks them by relevance.</p>
+</div>
+{{end}}
+{{if .AreCuvinte}}
+<div class="card lat">
+<h3>cauta_cuvant</h3>
+<p>Looks up one word or expression up to 100 characters long. For matching lemmas, returns DEX definitions, individual DOOM 3 entries, inflected forms and lexical relations when available.</p>
+<p>Use <code>sectiuni</code> to choose what to include: <code>dex</code>, <code>doom</code>, <code>forme</code>, and <code>relatii</code>.</p>
+</div>
+<div class="card lat">
+<h3>verifica_text</h3>
+<p>Flags context-independent errors, unknown words, and cases with uncertainty or variants. Use <code>atentie</code> to mark up to five words or expressions from the text that need a closer look. The tool returns a brief reference entry when it finds relevant evidence or alternatives. Accepts texts up to 20,000 characters.</p>
+<p>Reference entries may include links between senses and synonyms from the local index, without making external requests.</p>
+</div>
+{{end}}
+{{if .AreFeedback}}
+<div class="card lat">
+<h3>trimite_feedback</h3>
+<p>Agents can rate a tool or request improvements such as more examples or sources. A private file records the time, tool, preset option and an optional DEX headword. Each IP address can submit up to 10 ratings per day.</p>
 </div>
 {{end}}
 </div>
@@ -397,7 +435,7 @@ url = "https://mcp.doitmagic.ro/mcp"</code></pre>
 <p class="nota">For Cursor, VS Code and GitHub Copilot, see the <a href="https://github.com/doITmagic/romana#public-mcp-server">README</a>.</p>
 
 <h2>Privacy</h2>
-<p>Checked texts stay in memory only while the response is computed and are not kept. Usage statistics record the tool, the client app, the country, <code>cauta_regula</code> queries and the IDs of the rules found, not the texts. Details: <a href="https://doitmagic.ro/romana/privacy/">privacy</a> and <a href="https://doitmagic.ro/romana/terms/">terms</a>.</p>
+<p>Checked texts stay in memory only while the response is computed and are not kept. Usage statistics record the tool, the client app, the country, <code>cauta_regula</code> queries{{if .AreCuvinte}} without <code>norme_doom: true</code>{{end}} and the IDs of the rules found, not the texts. We record call status for diagnostics.{{if .AreDictionar}} Direct lookups may record one lowercase word matching a returned headword exactly. We exclude phrases and topic searches.{{end}} Details: <a href="https://doitmagic.ro/romana/privacy/">privacy</a> and <a href="https://doitmagic.ro/romana/terms/">terms</a>.</p>
 </section>
 </main>
 

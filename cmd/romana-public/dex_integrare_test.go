@@ -22,7 +22,7 @@ func TestDictionarPublicReal(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	public, inchide, err := deschideMCPPublic(col, cale)
+	public, inchide, err := deschideMCPPublic(col, cale, "")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -3,6 +3,7 @@
 //
 // Include verifica_greseli și cauta_regula. Cu o bază publică configurată,
 // include și cauta_dex, pentru definițiile redistribuibile din DEX ’96 și ’98.
+// Cu baza publică de cuvinte, include cauta_cuvant pentru căutarea combinată.
 //
 // Serverul stă în spatele nginx-proxy, care face HTTPS și HTTP/2; aici vine
 // HTTP/1.1 simplu, din rețeaua Docker. Nu scrie nicio linie de jurnal despre
@@ -13,6 +14,7 @@
 //	ADRESA                  adresa de ascultare (implicit :8080)
 //	OPENAI_APPS_CHALLENGE   jetonul de verificare a domeniului pentru OpenAI
 //	ROMANA_DEX_PUBLIC      calea bazei create cu romana export-public (opțional)
+//	ROMANA_CUVINTE_PUBLIC  calea bazei publice de cuvinte (opțional, cere ROMANA_DEX_PUBLIC)
 //	ACCES                   gol: oricine, cu limite; „chatgpt”: doar adresele
 //	                        din lista oficială a OpenAI pentru ChatGPT
 //	UMAMI_URL, UMAMI_SITE   statisticile de folosire (vezi umami.go); fără ele,
@@ -109,12 +111,20 @@ func main() {
 		log.Error("regulile nu se pot citi", "eroare", err)
 		os.Exit(1)
 	}
-	public, inchide, err := deschideMCPPublic(col, os.Getenv("ROMANA_DEX_PUBLIC"))
+	public, inchide, err := deschideMCPPublic(col, os.Getenv("ROMANA_DEX_PUBLIC"), os.Getenv("ROMANA_CUVINTE_PUBLIC"))
 	if err != nil {
 		log.Error("baza publică nu se poate deschide", "eroare", err)
 		os.Exit(1)
 	}
 	defer inchide()
+	if cale := os.Getenv("ROMANA_FEEDBACK"); cale != "" {
+		salveaza, err := deschideFeedback(cale)
+		if err != nil {
+			log.Warn("feedback indisponibil", "eroare", err)
+		} else {
+			public = public.CuFeedback(salveaza)
+		}
+	}
 	adresa := os.Getenv("ADRESA")
 	if adresa == "" {
 		adresa = ":8080"
@@ -172,15 +182,29 @@ func main() {
 	}
 }
 
-func deschideMCPPublic(col *reguli.Colectie, cale string) (*mcp.Public, func(), error) {
-	if cale == "" {
+func deschideMCPPublic(col *reguli.Colectie, caleDEX, caleCuvinte string) (*mcp.Public, func(), error) {
+	if caleDEX == "" {
+		if caleCuvinte != "" {
+			return nil, nil, fmt.Errorf("ROMANA_CUVINTE_PUBLIC cere ROMANA_DEX_PUBLIC")
+		}
 		return mcp.NouPublic(col, versiune), func() {}, nil
 	}
-	d, err := dex.DeschidePublic(cale)
+	d, err := dex.DeschidePublic(caleDEX)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, fmt.Errorf("ROMANA_DEX_PUBLIC: %w", err)
 	}
-	return mcp.NouPublicCuDictionar(col, versiune, d), func() { _ = d.Close() }, nil
+	if caleCuvinte == "" {
+		return mcp.NouPublicCuDictionar(col, versiune, d), func() { _ = d.Close() }, nil
+	}
+	c, err := dex.DeschideCuvintePublic(caleCuvinte)
+	if err != nil {
+		_ = d.Close()
+		return nil, nil, fmt.Errorf("ROMANA_CUVINTE_PUBLIC: %w", err)
+	}
+	return mcp.NouPublicCuCuvinte(col, versiune, d, c), func() {
+		_ = c.Close()
+		_ = d.Close()
+	}, nil
 }
 
 // Config e ce primește Server; Stat, Cota și Scutite pot lipsi (nil).
@@ -196,15 +220,26 @@ type Config struct {
 // Server construiește aplicația Echo: rutele și protecțiile.
 func Server(cfg Config) *echo.Echo {
 	jeton, log := cfg.Jeton, cfg.Log
-	cuDictionar := cfg.Public.AreDictionar()
 	var pagina bytes.Buffer
-	if err := modelPagina.Execute(&pagina, cuDictionar); err != nil {
+	if err := modelPagina.Execute(&pagina, cfg.Public); err != nil {
 		panic(err)
 	}
 	var dexRO, dexEN string
-	if cuDictionar {
+	if cfg.Public.AreDictionar() {
 		dexRO = "- cauta_dex: caută o formă de bază sau o expresie. Pentru o temă, scrie termenii în \"cuvant\" și setează \"in_definitii\" la true. Găsește definițiile care conțin toți termenii și le ordonează după relevanță. Acceptă termeni cu sau fără diacritice, cel mult 200 de caractere. Întoarce cel mult 10 definiții din DEX ’96 și ’98 cu ediția și atribuirea către dexonline.\n"
 		dexEN = "- cauta_dex: looks up a headword or expression. To search for a topic, put the terms in \"cuvant\" and set \"in_definitii\" to true. Finds definitions containing all terms and ranks them by relevance. Accepts up to 200 characters with or without diacritics. Returns up to 10 definitions from DEX ’96 and ’98 with the edition and dexonline attribution.\n"
+	}
+	if cfg.Public.AreCuvinte() {
+		dexRO += "- cauta_cuvant: caută un cuvânt sau o expresie de cel mult 100 de caractere. Întoarce leme cu definiții DEX, articole individuale DOOM 3, forme flexionare și relații lexicale, după disponibilitate. Poți selecta ce primești prin \"sectiuni\" (dex, doom, forme, relatii).\n"
+		dexRO += "  La cauta_regula, \"norme_doom\": true adaugă normele introductive din DOOM 3 care se potrivesc interogării.\n"
+		dexRO += "- verifica_text: semnalează greșelile sigure, cuvintele necunoscute și cazurile discutabile sau cu variante. Poți marca până la 5 cuvinte sau expresii din text prin \"atentie\", pentru care primești o fișă când există indicii sau alternative. Textul are cel mult 20.000 de caractere.\n"
+		dexEN += "- cauta_cuvant: looks up one word or expression up to 100 characters long. Returns lemmas with DEX definitions, individual DOOM 3 entries, inflected forms and lexical relations when available. Use \"sectiuni\" to choose what to include (dex, doom, forme, relatii).\n"
+		dexEN += "  In cauta_regula, \"norme_doom\": true adds matching introductory rules from DOOM 3.\n"
+		dexEN += "- verifica_text: flags context-independent errors, unknown words, and cases with uncertainty or variants. Use \"atentie\" to mark up to 5 words or expressions from the text. The tool returns a brief reference entry when it finds relevant evidence or alternatives. Accepts texts up to 20,000 characters.\n"
+	}
+	if cfg.Public.AreFeedback() {
+		dexRO += "- trimite_feedback permite agentului să evalueze o unealtă printr-o opțiune prestabilită. Se salvează data, unealta, opțiunea și, facultativ, un cuvânt confirmat în DEX.\n"
+		dexEN += "- trimite_feedback lets agents rate a tool using a preset option. The record includes the time, tool, option and an optional DEX headword.\n"
 	}
 	text := fmt.Sprintf(textSimplu, dexRO, dexEN)
 	e := echo.New()
@@ -330,7 +365,7 @@ func postMCP(c *echo.Context, cfg Config) error {
 			return c.String(http.StatusTooManyRequests, mesaj+"\n")
 		}
 	}
-	raspuns := cfg.Public.Proceseaza(r.Context(), corp)
+	raspuns := cfg.Public.Proceseaza(contextFeedback(r.Context(), ip), corp)
 	if cuCota && unealta == "cauta_regula" {
 		cfg.Cota.reguli(ip, reguliDin(raspuns))
 	}
