@@ -1,0 +1,317 @@
+package baza
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"regexp"
+	"slices"
+	"strings"
+	"sync"
+	"unicode"
+	"unicode/utf8"
+)
+
+// Valorile din tabelul de flexiuni dexonline. Neutrul e trecut masculin la singular și feminin la plural.
+const (
+	Masculin, Feminin = 1, 2
+	Singular, Plural  = 1, 2
+	NomAc             = 1
+	Nearticulat       = 1
+	Articulat         = 2
+)
+
+type Flexiune struct {
+	ID                       int
+	Descriere, Tip           string
+	Gen, Numar, Caz, Articol int
+}
+
+func (f *Flexiune) Substantiv() bool { return strings.HasPrefix(f.Descriere, "Substantiv") }
+func (f *Flexiune) Propriu() bool    { return f.Tip == "SP" }
+func (f *Flexiune) Adjectiv() bool   { return strings.HasPrefix(f.Descriere, "Adjectiv") }
+func (f *Flexiune) Verb() bool       { return strings.HasPrefix(f.Descriere, "Verb") }
+func (f *Flexiune) Pers3() bool      { return strings.Contains(f.Descriere, "persoana a III-a") }
+
+// Citire e un fel în care se poate citi o formă: cuvântul de bază și ce formă a lui este.
+type Citire struct {
+	Forma, Lema string
+	Lexem       int
+	F           *Flexiune
+	Recomandat  bool
+	Adjectival  bool // adjectiv, chiar dacă dexonline îl declină ca substantiv („gravidă”)
+	Lipit       bool // există doar legat cu cratimă de alt cuvânt
+}
+
+type Baza struct {
+	db       *sql.DB
+	flexiuni map[int]*Flexiune
+	Doom     *Doom
+
+	mu     sync.Mutex
+	forme  map[string][]Citire
+	lexeme map[int][]Citire
+}
+
+const maxCache = 100_000
+
+func Deschide(cale string) (*Baza, error) {
+	db, err := sql.Open("sqlite", "file:"+cale+"?mode=ro&immutable=1")
+	if err != nil {
+		return nil, err
+	}
+	b := &Baza{db: db, flexiuni: map[int]*Flexiune{}, forme: map[string][]Citire{}, lexeme: map[int][]Citire{}}
+	if err := b.incarca(); err != nil {
+		return nil, errors.Join(err, db.Close())
+	}
+	return b, nil
+}
+
+func (b *Baza) Inchide() error { return b.db.Close() }
+
+func (b *Baza) incarca() (err error) {
+	r, err := b.db.Query(`SELECT id, descriere, tip, gen, numar, caz, articol FROM flexiune`)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, r.Close()) }()
+	for r.Next() {
+		f := &Flexiune{}
+		if err := r.Scan(&f.ID, &f.Descriere, &f.Tip, &f.Gen, &f.Numar, &f.Caz, &f.Articol); err != nil {
+			return err
+		}
+		b.flexiuni[f.ID] = f
+	}
+	if err := r.Err(); err != nil {
+		return err
+	}
+	b.Doom, err = incarcaDoom(b.db)
+	return err
+}
+
+func (b *Cititor) cauta(conditie string, arg any) []Citire {
+	var out []Citire
+	b.randuri(func(r *sql.Rows) error {
+		var x Citire
+		var fl int
+		if err := r.Scan(&x.Forma, &x.Lema, &x.Lexem, &fl, &x.Recomandat, &x.Lipit, &x.Adjectival); err != nil {
+			return err
+		}
+		if x.F = b.flexiuni[fl]; x.F != nil {
+			x.Adjectival = x.Adjectival || x.F.Adjectiv()
+			out = append(out, x)
+		}
+		return nil
+	}, `SELECT f.forma, l.lema, l.id, f.flexiune, f.recomandat, f.lipit, l.tip IN ('AF', 'AM', 'AN')
+		FROM forma f JOIN lexem l ON l.id = f.lexem WHERE `+conditie, arg)
+	return out
+}
+
+// Cititor caută în bază pentru o singură verificare. Ține minte prima eroare, ca bufio.Scanner: după căutări se
+// întreabă Err, pentru că o bază care nu se poate citi nu are voie să arate ca „nicio greșeală”.
+type Cititor struct {
+	*Baza
+	ctx context.Context
+	err error
+}
+
+func (b *Baza) Cititor(ctx context.Context) *Cititor { return &Cititor{Baza: b, ctx: ctx} }
+
+func (b *Cititor) Err() error { return b.err }
+
+func (b *Cititor) eroare(err error) {
+	if b.err == nil && err != nil {
+		b.err = fmt.Errorf("citirea bazei: %w", err)
+	}
+}
+
+// randuri rulează o interogare și cheamă ia pentru fiecare rând.
+func (b *Cititor) randuri(ia func(*sql.Rows) error, q string, arg ...any) {
+	if b.err != nil {
+		return
+	}
+	r, err := b.db.QueryContext(b.ctx, q, arg...)
+	if err != nil {
+		b.eroare(err)
+		return
+	}
+	defer func() { b.eroare(r.Close()) }()
+	for r.Next() {
+		if err := ia(r); err != nil {
+			b.eroare(err)
+			return
+		}
+	}
+	b.eroare(r.Err())
+}
+
+func dinCache[K comparable](c *Cititor, m *map[K][]Citire, k K, conditie string) []Citire {
+	c.mu.Lock()
+	out, ok := (*m)[k]
+	c.mu.Unlock()
+	if ok {
+		return out
+	}
+	if out = c.cauta(conditie, k); c.err != nil {
+		return nil
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if len(*m) >= maxCache {
+		*m = map[K][]Citire{}
+	}
+	(*m)[k] = out
+	return out
+}
+
+func Capitala(s string) string {
+	r, n := utf8.DecodeRuneInString(s)
+	return string(unicode.ToUpper(r)) + strings.ToLower(s[n:])
+}
+
+// Citiri dă toate citirile formei: cum e scrisă, cu literă mică și cu inițială mare.
+func (b *Cititor) Citiri(forma string) []Citire {
+	var out []Citire
+	vazute := map[string]bool{}
+	for _, f := range []string{forma, strings.ToLower(forma), Capitala(forma)} {
+		if !vazute[f] {
+			vazute[f] = true
+			out = append(out, dinCache(b, &b.forme, f, "f.forma = ?")...)
+		}
+	}
+	return out
+}
+
+// Intregi lasă deoparte formele care există doar legate cu cratimă.
+func (b *Cititor) Intregi(forma string) []Citire {
+	var out []Citire
+	for _, c := range b.Citiri(forma) {
+		if !c.Lipit {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// Forme dă formele unui lexem care îndeplinesc condiția, fiecare o dată.
+func (b *Cititor) Forme(lexem int, bun func(Citire) bool) []string {
+	var out []string
+	vazute := map[string]bool{}
+	for _, c := range dinCache(b, &b.lexeme, lexem, "f.lexem = ?") {
+		if bun(c) && !vazute[c.Forma] {
+			vazute[c.Forma] = true
+			out = append(out, c.Forma)
+		}
+	}
+	return out
+}
+
+func (b *Cititor) Lexeme(lema string) []int {
+	var out []int
+	b.randuri(func(r *sql.Rows) error {
+		var id int
+		err := r.Scan(&id)
+		out = append(out, id)
+		return err
+	}, `SELECT id FROM lexem WHERE lema = ?`, lema)
+	return out
+}
+
+type Definitie struct {
+	Text  string `json:"text"`
+	Sursa string `json:"sursa"`
+}
+
+// Definitii dă sensurile unui cuvânt de bază: întâi cele ordonate pe sensuri de dexonline, apoi, dacă lipsesc,
+// definițiile din dicționare, de la cel mai important.
+func (b *Cititor) Definitii(lema string, cate int) []Definitie {
+	out := b.definitii(`SELECT DISTINCT s.text, 'dexonline', s.ordine FROM lexem l JOIN intrare_lexem il ON il.lexem = l.id
+		JOIN sens s ON s.intrare = il.intrare WHERE l.lema = ? AND s.tip = 0 ORDER BY il.rang, s.intrare, s.ordine LIMIT ?`, lema, cate)
+	if len(out) == 0 {
+		out = b.definitii(`SELECT DISTINCT d.text, s.nume, s.ordine FROM lexem l JOIN intrare_lexem il ON il.lexem = l.id
+			JOIN intrare_definitie i ON i.intrare = il.intrare JOIN definitie d ON d.id = i.definitie
+			JOIN sursa s ON s.id = d.sursa WHERE l.lema = ? AND s.nume NOT LIKE 'DOOM%' AND s.nume NOT LIKE 'Ortografic%'
+			ORDER BY s.ordine, i.rang LIMIT ?`, lema, cate)
+	}
+	return out
+}
+
+func (b *Cititor) definitii(q string, arg ...any) []Definitie {
+	var out []Definitie
+	b.randuri(func(r *sql.Rows) error {
+		var d Definitie
+		var ordine int
+		if err := r.Scan(&d.Text, &d.Sursa, &ordine); err != nil {
+			return err
+		}
+		if d.Text = faraMarcaje(d.Text); d.Text != "" {
+			out = append(out, d)
+		}
+		return nil
+	}, q, arg...)
+	return out
+}
+
+var (
+	reNota    = regexp.MustCompile(`\{\{.*?\}\}|\[\d+\]`) // note și trimiteri la alte sensuri: „mină[98493]”
+	reLegat   = regexp.MustCompile(`\[\[?\d+\|([^\]]*)\]\]?|\|([^|]*)\|[^|]*\|`)
+	reAccent  = regexp.MustCompile(`\\?'`)
+	reMarcaje = regexp.MustCompile(`[@$#%_^{}\\]`)
+	reSpatii  = regexp.MustCompile(`\s+`)
+)
+
+// faraMarcaje scoate semnele de formatare ale dexonline (@gros@, $cursiv$, #abreviere#).
+func faraMarcaje(s string) string {
+	s = reNota.ReplaceAllString(s, "")
+	s = reLegat.ReplaceAllString(s, "$1$2")
+	s = reAccent.ReplaceAllString(s, "")
+	s = reMarcaje.ReplaceAllString(s, "")
+	return strings.TrimSpace(reSpatii.ReplaceAllString(s, " "))
+}
+
+var familii = []string{"aăâ", "iî", "sș", "tț"}
+
+// DoarDiacritice caută cuvintele din dicționar scrise cu exact aceleași litere, dar cu alte diacritice:
+// „defineșc” dă „definesc”. Nu e o apropiere: orice altă literă diferită înseamnă alt cuvânt.
+func (b *Cititor) DoarDiacritice(forma string) []string {
+	variante := []string{""}
+	for _, r := range strings.ToLower(forma) {
+		litere := string(r)
+		for _, f := range familii {
+			if strings.ContainsRune(f, r) {
+				litere = f
+			}
+		}
+		var noi []string
+		for _, v := range variante {
+			for _, l := range litere {
+				noi = append(noi, v+string(l))
+			}
+		}
+		if variante = noi; len(variante) > 4096 {
+			return nil
+		}
+	}
+	gasite := map[string]bool{}
+	for len(variante) > 0 {
+		n := min(500, len(variante))
+		arg := make([]any, n)
+		for i, v := range variante[:n] {
+			arg[i] = v
+		}
+		variante = variante[n:]
+		b.randuri(func(r *sql.Rows) error {
+			var f string
+			err := r.Scan(&f)
+			gasite[f] = true
+			return err
+		}, `SELECT DISTINCT forma FROM forma WHERE recomandat = 1 AND lipit = 0 AND forma IN (?`+strings.Repeat(",?", n-1)+`)`, arg...)
+	}
+	out := make([]string, 0, len(gasite))
+	for f := range gasite {
+		out = append(out, f)
+	}
+	slices.Sort(out)
+	return out
+}

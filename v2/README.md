@@ -1,0 +1,54 @@
+# romana v2
+
+Serviciu MCP pentru texte în română, gândit pentru modele mici. Nu are skill și nu are AI în el: primește un text și întoarce un raport scurt, din dicționar.
+
+Are o singură unealtă, `verifica_text`, care face toate analizele la un loc:
+
+- cuvinte care nu sunt în dicționar (`necunoscut`: pot fi greșite sau doar absente de acolo);
+- scrieri diferite de DOOM 3 (`scriere`);
+- forme nerecomandate și plurale pe care DOOM 3 nu le dă (`forma`);
+- acordul între cuvinte vecine (`acord`): „o medic”, „femeie gravida”, „copiii merge”.
+
+`recomandat` apare numai când forma bună e sigură. Un cuvânt necunoscut care diferă de unul din dicționar doar prin diacritice primește `cu_alte_diacritice`: posibilități, nu forme sigure.
+
+Pe lângă semnale, raportul are formele corecte care nu trebuie schimbate, perechile de ales după sens și definițiile cuvintelor semnalate. Cu `explica` se cer definițiile oricărui cuvânt.
+
+Regulile sunt generale: nu există liste de cuvinte și nici sugestii ghicite. Unde dicționarul lasă o citire bună, serviciul tace.
+
+## Baza
+
+Baza nu stă în repo și nu se distribuie. Se construiește local, din copia SQLite a exportului oficial dexonline și din articolele DOOM 3:
+
+```
+go run ./cmd/romana-v2 baza -dex <dexonline.sqlite> -doom3 <doom3.sqlite> -iesire <v2.sqlite>
+```
+
+Rămân formele, cuvintele de bază, definițiile, sensurile și articolele DOOM 3 întregi. Subtitrările, indexul de căutare în text și datele site-ului nu se copiază.
+
+## Folosire
+
+```
+go run ./cmd/romana-v2 serviciu -asculta 127.0.0.1:18751
+go run ./cmd/romana-v2 verifica < text.txt
+go run ./cmd/romana-v2 masoara <folder cu .md sau .txt>
+```
+
+Serviciul răspunde la `POST /mcp` (JSON-RPC, fără sesiune) și la `GET /sanatate`. Răspunde numai pe adresele din `-asculta` și pe numele din `-gazde`; cererile venite din pagini web străine sunt refuzate. Textele primite nu se salvează și nu apar în jurnal.
+
+Limite: 20.000 de caractere pe text. Pozițiile din raport sunt în caractere Unicode, de la 0. Codul, adresele și etichetele din Markdown se sar.
+
+## Structura
+
+- `cmd/romana-v2`: comanda.
+- `internal/baza`: construirea și citirea bazei.
+- `internal/verifica`: analizele.
+- `internal/mcp`: marginea HTTP.
+
+## Teste
+
+```
+go test ./...
+go test ./internal/verifica -fuzz FuzzPozitii -fuzztime 20s
+```
+
+Testele din `internal/verifica` cer baza construită (`ROMANA_V2_BAZA` sau locul obișnuit); fără ea se sar.
