@@ -188,9 +188,15 @@ func (v *trecere) substantivAdjectiv(cuv []cuvant, i int) (motiv, recomandat str
 // subiectVerb: „Copiii merge”, „Băieții a plecat”. Numai la început de propoziție, cu subiectul la plural articulat.
 func (v *trecere) subiectVerb(cuv []cuvant, i int) (j int, motiv, recomandat string) {
 	s := cuv[i]
-	if !s.prim || !vreuna(s.citiri, nominal) || !toate(s.citiri, func(x baza.Citire) bool {
-		// „eu băieții”: perfectul simplu la persoana I nu are ce căuta înaintea altui verb.
-		return strings.Contains(x.F.Descriere, "perfect simplu, persoana I,") || x.F.Substantiv() && x.F.Numar == baza.Plural && nomAc(x) && x.F.Articol == baza.Articulat
+	subiect := func(x baza.Citire) bool {
+		return x.F.Substantiv() && x.F.Numar == baza.Plural && nomAc(x) && x.F.Articol == baza.Articulat
+	}
+	if !s.prim || !vreuna(s.citiri, subiect) || !toate(s.citiri, func(x baza.Citire) bool {
+		// Citiri care nu pot deschide propoziția înaintea unui verb: perfectul simplu la persoana I („eu băieții”)
+		// și genitiv-dativul nearticulat („vecinii”, de la „vecinie”). Celelalte trebuie să fie toate la plural.
+		return strings.Contains(x.F.Descriere, "perfect simplu, persoana I,") ||
+			nominal(x) && x.F.Caz != baza.NomAc && x.F.Articol == baza.Nearticulat ||
+			nominal(x) && x.F.Numar == baza.Plural && nomAc(x)
 	}) {
 		return 0, "", ""
 	}
@@ -203,7 +209,8 @@ func (v *trecere) subiectVerb(cuv []cuvant, i int) (j int, motiv, recomandat str
 	c := cuv[j]
 	for _, p := range []string{"", "s-", "n-"} { // „a plecat”, „s-a dus”, „n-a venit”
 		if c.mic == p+"a" {
-			if !c.lipitDupa || j+1 >= len(cuv) || !vreuna(cuv[j+1].citiri, func(x baza.Citire) bool {
+			// „a oprit-o”: participiul e partea dinaintea cratimei.
+			if !c.lipitDupa || j+1 >= len(cuv) || !vreuna(v.Baza.Intregi(strings.SplitN(cuv[j+1].mic, "-", 2)[0]), func(x baza.Citire) bool {
 				return strings.Contains(x.F.Descriere, "Participiu pasiv")
 			}) {
 				return 0, "", ""
