@@ -325,12 +325,14 @@ func (b *Cititor) DoarDiacritice(forma string) []string {
 //
 // În fiecare grupă vin întâi formele din care cuvântul scris a pierdut litere, apoi cuvintele mai des folosite.
 // Din același cuvânt de bază se dau cel mult trei forme.
-func (b *Cititor) Apropiate(forma string, cate int) (forme []string, baze []Lexem) {
+//
+// „aproape” spune dacă vreuna dintre forme e la o singură literă distanță; fără așa ceva, potrivirea e slabă.
+func (b *Cititor) Apropiate(forma string, cate int) (forme []string, baze []Lexem, aproape bool) {
 	litere := []rune(strings.ToLower(forma))
 	departe, inceput := 2, 3
 	switch {
 	case len(litere) < 4:
-		return nil, nil
+		return nil, nil, false
 	case len(litere) < 6:
 		departe, inceput = 1, 2
 	}
@@ -450,7 +452,8 @@ func (b *Cititor) Apropiate(forma string, cate int) (forme []string, baze []Lexe
 			baze = append(baze, Lexem{g.lexem, g.lema})
 		}
 	}
-	return append(out, rest[:min(len(rest), cate-len(out))]...), baze
+	aproape = len(toate) > 0 && toate[0].grupa == laOLitera // sunt în ordine, cu cele la o literă întâi
+	return append(out, rest[:min(len(rest), cate-len(out))]...), baze, aproape
 }
 
 // Lexem e un cuvânt de bază din dicționar.

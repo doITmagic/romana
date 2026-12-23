@@ -36,6 +36,7 @@ type Semnal struct {
 	Recomandat []string    `json:"recomandat,omitempty"`         // forma bună, numai când e sigură
 	Diacritice []string    `json:"cu_alte_diacritice,omitempty"` // cuvinte care există și diferă doar prin diacritice; nesigure
 	Apropiate  []string    `json:"apropiate,omitempty"`          // cuvinte din dicționar care seamănă la scriere; ghicite, nu se pun singure
+	Slaba      bool        `json:"potrivire_slaba,omitempty"`    // niciun cuvânt apropiat nu e la o singură literă distanță
 	FormeBaza  []FormeBaza `json:"forme_ale_bazei,omitempty"`    // formele cuvintelor de bază găsite, cele mai apropiate de ce s-a scris; tot ghicite
 	Doom3      []string    `json:"doom3,omitempty"`
 	Aplicat    bool        `json:"aplicat,omitempty"` // forma recomandată e deja pusă în „text_corectat”

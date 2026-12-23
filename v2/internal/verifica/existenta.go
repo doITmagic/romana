@@ -179,7 +179,8 @@ func (v *trecere) existenta(cuv []cuvant) (semnale []Semnal, poateNume []string)
 			// „găsitându-l”: se caută partea necunoscută, iar restul se lipește la loc.
 			if len(lipsa) == 1 && ghicite < maxGhicite && !v.intreStraine(cuv, i) {
 				ghicite++
-				forme, _ := v.Baza.Apropiate(lipsa[0], maxApropiate)
+				forme, _, aproape := v.Baza.Apropiate(lipsa[0], maxApropiate)
+				s.Slaba = len(forme) > 0 && !aproape
 				for _, f := range forme {
 					parti := slices.Clone(bucati)
 					parti[slices.Index(bucati, lipsa[0])] = f
@@ -193,7 +194,8 @@ func (v *trecere) existenta(cuv []cuvant) (semnale []Semnal, poateNume []string)
 			// Când cuvântul de bază există, o ghicire ar duce spre alt cuvânt („contestatarul”).
 			if !cuBaza && ghicite < maxGhicite && !v.intreStraine(cuv, i) {
 				ghicite++
-				forme, baze := v.Baza.Apropiate(c.mic, maxApropiate)
+				forme, baze, aproape := v.Baza.Apropiate(c.mic, maxApropiate)
+				s.Slaba = len(forme) > 0 && !aproape
 				for _, f := range forme {
 					s.Apropiate = append(s.Apropiate, caLa(c.w, f))
 				}
@@ -206,6 +208,9 @@ func (v *trecere) existenta(cuv []cuvant) (semnale []Semnal, poateNume []string)
 		}
 		if len(s.Apropiate) > 0 {
 			s.Motiv += "; „apropiate” sunt cuvinte din dicționar care seamănă la scriere, ghicite: alegi unul numai dacă are sensul pe care îl voiai"
+			if s.Slaba {
+				s.Motiv += "; niciunul nu e la o singură literă distanță: dacă nu ești sigur, lași cuvântul cum e"
+			}
 		}
 		semnale = append(semnale, s)
 	}

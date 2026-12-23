@@ -31,6 +31,7 @@ const (
 		"„cu_alte_diacritice” sunt cuvinte care există, dar pot avea alt sens: le folosești numai dacă se potrivesc în frază. " +
 		"„apropiate” sunt cuvinte din dicționar care doar seamănă la scriere cu unul necunoscut: sunt ghicite, alegi unul numai dacă are sensul voit. " +
 		"„forme_ale_bazei” sunt formele acelorași cuvinte de bază, fiecare cu ce formă este; dacă niciuna nu se potrivește, lași cuvântul cum e. " +
+		"„potrivire_slaba”: true înseamnă că niciun cuvânt apropiat nu e la o singură literă distanță: acolo ghicirea greșește des. " +
 		"Formele de la „corecte_nu_le_schimba” rămân cum sunt. La „alege_dupa_sens” ambele scrieri există: schimbi numai dacă sensul frazei e clar al celeilalte. " +
 		"Cu „corecteaza”: true primești și „text_corectat”, textul cu formele sigure deja puse; semnalele rezolvate așa au „aplicat”: true, " +
 		"iar pozițiile rămân cele din textul trimis. " +
