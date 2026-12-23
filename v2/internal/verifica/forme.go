@@ -4,6 +4,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/doITmagic/romana/v2/internal/baza"
 )
@@ -143,6 +145,7 @@ func (v *trecere) pluralStrain(c cuvant, s *Semnal) bool {
 	s.Doom3, s.Recomandat = primele(articole, 3), bune
 	s.Motiv = "plural greșit: DOOM 3 dă „" + strings.Join(bune, "/") + "”"
 	if nearticulat {
+		s.dupaSens = true
 		s.Motiv += "; dacă e vorba de unul singur, „" + leme[0] + "”"
 	}
 	return true
@@ -182,8 +185,45 @@ func (v *trecere) adjectivCaSubstantiv(c cuvant, leme []string, s *Semnal) bool 
 	}
 	s.Doom3 = primele(articole, 3)
 	s.Recomandat = v.pluralDoom(leme[0], []*baza.Flexiune{{Numar: baza.Plural, Caz: baza.NomAc, Articol: articol}}, articole)
-	s.Motiv = "forma există doar ca adjectiv; ca substantiv, DOOM 3 are alt plural"
+	s.Motiv, s.dupaSens = "forma există doar ca adjectiv; ca substantiv, DOOM 3 are alt plural", true
 	return true
+}
+
+func literaCuvant(r rune) bool {
+	return unicode.IsLetter(r) || unicode.IsNumber(r) || r == '_' || r == '-'
+}
+
+func spatiu(r rune) bool { return strings.ContainsRune("\t\n\f\r ", r) }
+
+// douaVariante: în articol, pluralul p stă lângă altă formă, despărțit de o bară: „coperți/coperte”.
+func douaVariante(articol, p string) bool {
+	if p == "" {
+		return false
+	}
+	for de := 0; ; {
+		i := strings.Index(articol[de:], p)
+		if i < 0 {
+			return false
+		}
+		i += de
+		inainte, dupa := articol[:i], articol[i+len(p):]
+		if r, _ := utf8.DecodeLastRuneInString(inainte); inainte == "" || !literaCuvant(r) { // p/altă formă
+			if rest, ok := strings.CutPrefix(strings.TrimLeftFunc(dupa, spatiu), "/"); ok {
+				if r, _ := utf8.DecodeRuneInString(strings.TrimLeftFunc(rest, spatiu)); unicode.IsLetter(r) {
+					return true
+				}
+			}
+		}
+		if r, _ := utf8.DecodeRuneInString(dupa); dupa == "" || !literaCuvant(r) { // altă formă/p
+			if rest, ok := strings.CutSuffix(strings.TrimRightFunc(inainte, spatiu), "/"); ok {
+				if r, _ := utf8.DecodeLastRuneInString(strings.TrimRightFunc(rest, spatiu)); unicode.IsLetter(r) {
+					return true
+				}
+			}
+		}
+		_, n := utf8.DecodeRuneInString(articol[i:])
+		de = i + n
+	}
 }
 
 // acceptata: plurale bune pe care AI-urile le schimbă degeaba, pentru că au o variantă la fel de bună
@@ -197,11 +237,9 @@ func (v *trecere) acceptata(c cuvant) bool {
 		if p == "" {
 			continue
 		}
-		q := regexp.QuoteMeta(p)
-		doua := regexp.MustCompile(`(?:^|[^\p{L}\p{N}_-])` + q + `\s*/\s*\p{L}|\p{L}\s*/\s*` + q + `(?:$|[^\p{L}\p{N}_-])`)
 		articole := v.Baza.Doom.Articole(x.Lema)
 		for _, a := range articole {
-			if doua.MatchString(a) {
+			if douaVariante(a, p) {
 				return true
 			}
 			if !inArticol(p, a) {

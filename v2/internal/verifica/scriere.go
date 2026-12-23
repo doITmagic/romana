@@ -96,6 +96,7 @@ func (v *trecere) grup(grup []cuvant) (s Semnal, semnal bool) {
 				s.Motiv = "DOOM 3 scrie compusul cu cratimă"
 				if len(art) > 1 {
 					s.Motiv += douaSensuri
+					s.dupaSens = true
 				}
 				return s, true
 			}
@@ -146,6 +147,7 @@ func (v *trecere) grup(grup []cuvant) (s Semnal, semnal bool) {
 		s.Motiv = "DOOM 3 are altă scriere"
 		if len(separat) > 0 {
 			s.Motiv += douaSensuri
+			s.dupaSens = true
 		}
 		return s, true
 	case len(faraCratima) == 0:

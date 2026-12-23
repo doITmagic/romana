@@ -29,7 +29,10 @@ const (
 		"diferite de DOOM 3, acordul între cuvinte vecine. „curat”: true înseamnă că nu e nimic de semnalat. Folosești „recomandat” unde există. " +
 		"„necunoscut” nu înseamnă greșit: cuvântul poate lipsi din dicționar; îl schimbi doar dacă știi sigur forma bună. " +
 		"„cu_alte_diacritice” sunt cuvinte care există, dar pot avea alt sens: le folosești numai dacă se potrivesc în frază. " +
+		"„apropiate” sunt cuvinte din dicționar care doar seamănă la scriere cu unul necunoscut: sunt ghicite, alegi unul numai dacă are sensul voit. " +
 		"Formele de la „corecte_nu_le_schimba” rămân cum sunt. La „alege_dupa_sens” ambele scrieri există: schimbi numai dacă sensul frazei e clar al celeilalte. " +
+		"Cu „corecteaza”: true primești și „text_corectat”, textul cu formele sigure deja puse; semnalele rezolvate așa au „aplicat”: true, " +
+		"iar pozițiile rămân cele din textul trimis. " +
 		"Restul (sensul, celelalte acorduri, punctuația) îl corectezi tu."
 )
 
@@ -165,6 +168,8 @@ func unealta() any {
 				"text": map[string]any{"type": "string", "description": fmt.Sprintf("Textul, cel mult %d de caractere. Poate fi Markdown.", LimitaText)},
 				"explica": map[string]any{"type": "array", "items": map[string]string{"type": "string"}, "maxItems": limitaExplica,
 					"description": "Opțional: cuvinte pentru care vrei definițiile, chiar dacă sunt scrise corect."},
+				"corecteaza": map[string]any{"type": "boolean",
+					"description": "Opțional: true ca să primești și „text_corectat”, textul cu formele sigure deja puse."},
 			},
 		},
 		"annotations": map[string]bool{"readOnlyHint": true, "openWorldHint": false},
@@ -177,10 +182,11 @@ func (s *Serviciu) cheama(ctx context.Context, param json.RawMessage) (any, *ero
 		Arg  struct {
 			Text    string   `json:"text"`
 			Explica []string `json:"explica"`
+			Corect  bool     `json:"corecteaza"`
 		} `json:"arguments"`
 	}
 	if err := json.Unmarshal(param, &p); err != nil {
-		return nil, &eroareRPC{-32602, "parametri greșiți: „text” e un șir, „explica” o listă de șiruri"}
+		return nil, &eroareRPC{-32602, "parametri greșiți: „text” e un șir, „explica” o listă de șiruri, „corecteaza” e true sau false"}
 	}
 	if p.Nume != numeUnealta {
 		return nil, &eroareRPC{-32602, "unealtă necunoscută; există doar " + numeUnealta}
@@ -194,6 +200,12 @@ func (s *Serviciu) cheama(ctx context.Context, param json.RawMessage) (any, *ero
 	if err != nil {
 		s.jurnal.Error("verificare nereușită", "eroare", err)
 		return rezultatUnealta{Continut: []continut{{"text", "Verificarea nu a reușit; textul NU a fost verificat."}}, Eroare: true}, nil
+	}
+	if !p.Arg.Corect { // textul corectat se dă numai la cerere
+		r.Corectat = ""
+		for i := range r.Semnale {
+			r.Semnale[i].Aplicat = false
+		}
 	}
 	text, err := codat(r)
 	if err != nil {

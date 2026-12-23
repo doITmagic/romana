@@ -113,3 +113,17 @@ func TestConstruiesteFaraSurse(t *testing.T) {
 		t.Fatal("trebuia eroare")
 	}
 }
+
+func TestDistanta(t *testing.T) {
+	for _, c := range []struct {
+		a, b string
+		d    int
+	}{
+		{"semalați", "semnalați", 1}, {"contractale", "contractuale", 1}, {"frigorice", "frigorifice", 2}, {"piersit", "pierdut", 2},
+		{"asca", "casa", 2}, {"csaa", "casa", 1}, {"casa", "casa", 0}, {"casă", "casa", 1}, {"a", "abcd", 3}, {"masă", "birou", 3},
+	} {
+		if d := distanta([]rune(c.a), []rune(c.b), 2); d != c.d {
+			t.Errorf("distanta(%q, %q) = %d, voiam %d", c.a, c.b, d, c.d)
+		}
+	}
+}

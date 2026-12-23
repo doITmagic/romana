@@ -1,6 +1,7 @@
 package baza
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -314,4 +315,91 @@ func (b *Cititor) DoarDiacritice(forma string) []string {
 	}
 	slices.Sort(out)
 	return out
+}
+
+// Apropiate dă cel mult „cate” forme din dicționar care seamănă la scriere cu un cuvânt necunoscut: aceleași prime litere
+// și cel mult două litere schimbate, lipsă, în plus sau inversate (una singură la cuvintele scurte). Întâi vin formele din care
+// cuvântul scris a pierdut litere, apoi cele mai puțin diferite. E o ghicire după scriere, nu după sens: cine o primește alege.
+func (b *Cititor) Apropiate(forma string, cate int) []string {
+	litere := []rune(strings.ToLower(forma))
+	departe, inceput := 2, 3
+	switch {
+	case len(litere) < 4:
+		return nil
+	case len(litere) < 7:
+		departe, inceput = 1, 2
+	}
+	prefix := string(litere[:inceput])
+	type gasit struct {
+		forma           string
+		lipsa           bool // cuvântul scris e forma aceasta cu litere sărite: greșeala cea mai obișnuită
+		distanta, comun int  // comun: câte litere se potrivesc la început și la sfârșit
+	}
+	var bune []gasit
+	b.randuri(func(r *sql.Rows) error {
+		var f string
+		if err := r.Scan(&f); err != nil {
+			return err
+		}
+		alt := []rune(f)
+		if d := distanta(litere, alt, departe); d > 0 && d <= departe {
+			n := min(len(alt), len(litere))
+			inceput, sfarsit := 0, 0
+			for inceput < n && alt[inceput] == litere[inceput] {
+				inceput++
+			}
+			for sfarsit < n-inceput && alt[len(alt)-1-sfarsit] == litere[len(litere)-1-sfarsit] {
+				sfarsit++
+			}
+			bune = append(bune, gasit{f, len(alt)-len(litere) == d, d, inceput + sfarsit})
+		}
+		return nil
+	}, `SELECT DISTINCT forma FROM forma WHERE forma >= ? AND forma < ? AND recomandat = 1 AND lipit = 0 AND length(forma) BETWEEN ? AND ?`,
+		prefix, prefix+"\U0010FFFF", len(litere)-departe, len(litere)+departe)
+	slices.SortFunc(bune, func(x, y gasit) int {
+		xl, yl := 1, 1
+		if x.lipsa {
+			xl = 0
+		}
+		if y.lipsa {
+			yl = 0
+		}
+		return cmp.Or(cmp.Compare(xl, yl), cmp.Compare(x.distanta, y.distanta), cmp.Compare(y.comun, x.comun), strings.Compare(x.forma, y.forma))
+	})
+	var out []string
+	for _, g := range bune[:min(cate, len(bune))] {
+		out = append(out, g.forma)
+	}
+	return out
+}
+
+// distanta numără literele schimbate, lipsă, în plus sau inversate între două cuvinte; peste „maxim” se oprește.
+func distanta(a, b []rune, maxim int) int {
+	if len(a)-len(b) > maxim || len(b)-len(a) > maxim {
+		return maxim + 1
+	}
+	doua, una, acum := make([]int, len(b)+1), make([]int, len(b)+1), make([]int, len(b)+1)
+	for j := range una {
+		una[j] = j
+	}
+	for i := 1; i <= len(a); i++ {
+		acum[0] = i
+		mic := i
+		for j := 1; j <= len(b); j++ {
+			cost := 1
+			if a[i-1] == b[j-1] {
+				cost = 0
+			}
+			acum[j] = min(una[j]+1, acum[j-1]+1, una[j-1]+cost)
+			if i > 1 && j > 1 && a[i-1] == b[j-2] && a[i-2] == b[j-1] {
+				acum[j] = min(acum[j], doua[j-2]+1)
+			}
+			mic = min(mic, acum[j])
+		}
+		if mic > maxim {
+			return maxim + 1
+		}
+		doua, una, acum = una, acum, doua
+	}
+	return una[len(b)]
 }

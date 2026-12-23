@@ -3,6 +3,7 @@ package verifica
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -34,6 +35,24 @@ func verificator(t testing.TB) *Verificator {
 		}
 	})
 	return Nou(b)
+}
+
+// „sînt” nu are voie să dea „sânt”, care e alt cuvânt.
+func TestGrafieVecheAFi(t *testing.T) {
+	v := verificator(t)
+	for text, vreau := range map[string]string{
+		"Eu sînt aici.": "sunt", "Sînt sigur.": "Sunt", "Noi sîntem acasă.": "suntem", "Voi sînteți gata.": "sunteți",
+	} {
+		t.Run(vreau, func(t *testing.T) {
+			r, err := v.Verifica(t.Context(), text, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(r.Semnale) != 1 || r.Semnale[0].Fel != FelScriere || !slices.Equal(r.Semnale[0].Recomandat, []string{vreau}) {
+				t.Errorf("voiam un singur semnal cu %q; am primit %+v", vreau, r.Semnale)
+			}
+		})
+	}
 }
 
 func TestSemnale(t *testing.T) {
@@ -77,6 +96,80 @@ func TestSemnale(t *testing.T) {
 	}
 }
 
+// Textul corectat primește numai formele sigure; restul textului rămâne literă cu literă.
+func TestTextCorectat(t *testing.T) {
+	v := verificator(t)
+	for _, c := range []struct{ text, vreau string }{
+		{"Cînd a venit, sînt sigur că un rudă a plecat.", "Când a venit, sunt sigur că o rudă a plecat."},
+		{"Maria este o medic bună.\n\nVecinii a plecat – „devreme”.", "Maria este un medic bună.\n\nVecinii au plecat – „devreme”."},
+		{"Copiii merg la școală.", ""},                                      // nimic de pus
+		{"Este un conflict generațional.", ""},                              // necunoscut: fără formă sigură
+		{"Este o **femeie** gravida.", ""},                                  // semne Markdown în interior: rămâne semnal
+		{"Am văzut minerite și o medic.", "Am văzut minerite și un medic."}, // posibilitățile după diacritice nu se pun
+	} {
+		r, err := v.Verifica(t.Context(), c.text, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if r.Corectat != c.vreau {
+			t.Errorf("%q\n→ %q\nvoiam %q\n%+v", c.text, r.Corectat, c.vreau, r.Semnale)
+		}
+		for _, s := range r.Semnale {
+			if s.Aplicat != (c.vreau != "" && len(s.Recomandat) == 1) {
+				t.Errorf("%q: semnalul %q are aplicat=%v", c.text, s.Gasit, s.Aplicat)
+			}
+		}
+	}
+}
+
+// Cuvintele apropiate sunt ghicite: stau în câmpul lor, niciodată în „recomandat” și niciodată în textul corectat.
+func TestApropiate(t *testing.T) {
+	v := verificator(t)
+	for text, vreau := range map[string]string{
+		"Voi semalați greșelile.": "semnalați", "Sunt clauzele contractale.": "contractuale", "Sunt instalații frigorice.": "frigorifice",
+	} {
+		r, err := v.Verifica(t.Context(), text, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(r.Semnale) != 1 || r.Semnale[0].Fel != FelNecunoscut || !slices.Contains(r.Semnale[0].Apropiate, vreau) ||
+			len(r.Semnale[0].Apropiate) > 3 || len(r.Semnale[0].Recomandat) > 0 || r.Corectat != "" {
+			t.Errorf("%q: voiam %q între apropiate, fără formă sigură; am primit %+v, corectat %q", text, vreau, r.Semnale, r.Corectat)
+		}
+	}
+}
+
+// Un cuvânt stâlcit nu trece drept prescurtare sau derivat.
+func TestStalciteRamanSemnalate(t *testing.T) {
+	v := verificator(t)
+	for _, text := range []string{"A fost o nevoe mare.", "Au lucrile gata. apoi pleacă.", "Voi reîntregeți lista.", "Este neînregistrte."} {
+		r, err := v.Verifica(t.Context(), text, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(r.Semnale) != 1 || r.Semnale[0].Fel != FelNecunoscut {
+			t.Errorf("%q: voiam un cuvânt necunoscut; am primit %+v", text, r.Semnale)
+		}
+	}
+}
+
+// douaVariante ține locul unui tipar care se construia pentru fiecare cuvânt; trebuie să dea același răspuns.
+func TestDouaVariante(t *testing.T) {
+	for _, p := range []string{"coperți", "coperte", "arende", "pl", "a", "ă-b", "s."} {
+		q := regexp.QuoteMeta(p)
+		tipar := regexp.MustCompile(`(?:^|[^\p{L}\p{N}_-])` + q + `\s*/\s*\p{L}|\p{L}\s*/\s*` + q + `(?:$|[^\p{L}\p{N}_-])`)
+		for _, a := range []string{
+			"copertă s. f., g.-d. art. coperții/copertei; pl. coperți/coperte", "pl. coperte / coperți", "pl. coperte/\tcoperți.",
+			"coperți", "coperți/", "/coperți", "xcoperți/coperte", "coperte/coperților", "coperți/ 3", "3/coperți", "coperte-/coperți",
+			"arendă s. f., pl. arende", "pl. arende/arenzi; arende", "a/a", "a /ă-b", "ă-b/ a", "s./s.", "pl/pl", "", "ș/coperte ș",
+		} {
+			if am, vreau := douaVariante(a, p), tipar.MatchString(a); am != vreau {
+				t.Errorf("douaVariante(%q, %q) = %v, tiparul dă %v", a, p, am, vreau)
+			}
+		}
+	}
+}
+
 // Fraze bune: orice semnal de aici ar strica un text corect.
 func TestFrazeBune(t *testing.T) {
 	v := verificator(t)
@@ -90,6 +183,9 @@ func TestFrazeBune(t *testing.T) {
 		"Aceste probleme, acei oameni, alte cărți, această temă, niciun om, nicio femeie.",
 		"O tânără medică și un tânăr actor au fost la o manifestare.",
 		"Spun ei că vin peste doi ani.",
+		"Factura nr. 12 din nr. crt. 3, fact. din mai, este pentru dvs. și a rămas la pct. 4.",
+		"Sumele neînregistrate, avansul nerestituit, formularul necompletat și fișierul redenumit; neprimind răspuns, a plecat.",
+		"Vezi autorizatie-construire.jpg, tabel_final.xlsx și pagina exemplu.ro.",
 		"Criticii îi spune că a greșit. Vecinii au plecat. Părinții a doi copii au venit.",
 		"Doi vin mâine, acei care cad. Vreo doi au plecat, iar două fete mari au rămas.",
 		"Un bilet de o zi, o oră și un minut. O sută de oameni, un fost ministru.",

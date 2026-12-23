@@ -35,11 +35,14 @@ type Semnal struct {
 	Motiv      string   `json:"motiv"`
 	Recomandat []string `json:"recomandat,omitempty"`         // forma bună, numai când e sigură
 	Diacritice []string `json:"cu_alte_diacritice,omitempty"` // cuvinte care există și diferă doar prin diacritice; nesigure
+	Apropiate  []string `json:"apropiate,omitempty"`          // cuvinte din dicționar care seamănă la scriere; ghicite, nu se pun singure
 	Doom3      []string `json:"doom3,omitempty"`
+	Aplicat    bool     `json:"aplicat,omitempty"` // forma recomandată e deja pusă în „text_corectat”
 
-	a, b  int
-	leme  []string
-	alege bool
+	a, b     int
+	leme     []string
+	alege    bool
+	dupaSens bool // are o formă recomandată, dar alegerea ține de sensul frazei
 }
 
 type Alegere struct {
@@ -51,6 +54,7 @@ type Alegere struct {
 type Raport struct {
 	Curat     bool                        `json:"curat"` // niciun semnal
 	Semnale   []Semnal                    `json:"semnale"`
+	Corectat  string                      `json:"text_corectat,omitempty"` // textul cu formele sigure puse; lipsește dacă nu s-a pus niciuna
 	Lipsesc   []string                    `json:"lipsesc_din_DOOM3,omitempty"`
 	Nume      []string                    `json:"necunoscute_poate_nume,omitempty"`
 	Corecte   []string                    `json:"corecte_nu_le_schimba,omitempty"`
@@ -86,6 +90,7 @@ func (v *trecere) raport(text string, explica []string) Raport {
 	slices.SortStableFunc(r.Semnale, func(x, y Semnal) int { return cmp.Compare(x.a, y.a) })
 	r.Curat = len(r.Semnale) == 0
 	pozitii(text, r.Semnale)
+	r.Corectat = corecteaza(text, r.Semnale)
 
 	leme := []string{}
 	articole := map[string]bool{}
@@ -147,6 +152,28 @@ func (v *trecere) defineste(out map[string][]baza.Definitie, nume, lema string, 
 	if len(defs) > 0 {
 		out[nume] = defs
 	}
+}
+
+// corecteaza pune în text formele sigure: semnalele cu o singură formă recomandată, care nu țin de sens, nu se calcă
+// cu alt semnal și nu au semne Markdown în interior. Semnalele vin în ordine după început.
+func corecteaza(text string, s []Semnal) string {
+	var b strings.Builder
+	de, capat := 0, 0 // capat: până unde ajung semnalele de dinainte
+	for i := range s {
+		calcat := s[i].a < capat || i+1 < len(s) && s[i+1].a < s[i].b
+		capat = max(capat, s[i].b)
+		gasit := text[s[i].a:s[i].b]
+		if calcat || len(s[i].Recomandat) != 1 || s[i].dupaSens || reAccente.MatchString(gasit) || s[i].Recomandat[0] == gasit {
+			continue
+		}
+		b.WriteString(text[de:s[i].a])
+		b.WriteString(s[i].Recomandat[0])
+		de, s[i].Aplicat = s[i].b, true
+	}
+	if de == 0 {
+		return ""
+	}
+	return b.String() + text[de:]
 }
 
 // pozitii trece din octeți în caractere; semnalele sunt deja în ordine după început.

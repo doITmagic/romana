@@ -14,10 +14,38 @@ import (
 	"github.com/doITmagic/romana/v2/internal/verifica"
 )
 
-type analizaDeProba struct{ err error }
+type analizaDeProba struct {
+	err      error
+	corectat bool
+}
 
 func (a analizaDeProba) Verifica(_ context.Context, text string, _ []string) (verifica.Raport, error) {
+	if a.corectat {
+		return verifica.Raport{Semnale: []verifica.Semnal{{Gasit: "un rudă", Aplicat: true}}, Corectat: "o rudă"}, a.err
+	}
 	return verifica.Raport{Curat: true, Semnale: []verifica.Semnal{}}, a.err
+}
+
+// Textul corectat se dă numai celui care îl cere.
+func TestTextCorectatLaCerere(t *testing.T) {
+	cuArg := func(cere bool) string {
+		b, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+			"params": map[string]any{"name": numeUnealta, "arguments": map[string]any{"text": "un rudă", "corecteaza": cere}}})
+		return string(b)
+	}
+	for _, c := range []struct {
+		corp string
+		are  bool
+	}{{apel("un rudă"), false}, {cuArg(false), false}, {cuArg(true), true}} {
+		w, _ := cere(t, analizaDeProba{corectat: true}, "POST", "/mcp", c.corp, nil)
+		corp := w.Body.String()
+		if are := strings.Contains(corp, `"text_corectat":"o rudă"`) && strings.Contains(corp, `"aplicat":true`); are != c.are {
+			t.Errorf("text corectat prezent: %v, voiam %v; corp %.300s", are, c.are, corp)
+		}
+		if !c.are && (strings.Contains(corp, "text_corectat") || strings.Contains(corp, "aplicat")) {
+			t.Errorf("textul corectat a ieșit fără să fie cerut: %.300s", corp)
+		}
+	}
 }
 
 func cere(t *testing.T, a Analiza, metoda, cale, corp string, schimba func(*http.Request)) (*httptest.ResponseRecorder, string) {
@@ -55,7 +83,7 @@ func TestMCP(t *testing.T) {
 		{"fără text", apel("  "), analizaDeProba{}, 200, `Lipsește „text”."}],"isError":true`},
 		{"la limită", apel(strings.Repeat("ă", LimitaText)), analizaDeProba{}, 200, `"isError":false`},
 		{"prea lung", apel(strings.Repeat("ă", LimitaText+1)), analizaDeProba{}, 200, `limita e 20000`},
-		{"baza stricată", apel("text"), analizaDeProba{errors.New("secret")}, 200, `NU a fost verificat`},
+		{"baza stricată", apel("text"), analizaDeProba{err: errors.New("secret")}, 200, `NU a fost verificat`},
 		{"altă unealtă", `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"alta"}}`, analizaDeProba{}, 200, `"code":-32602`},
 		{"tip greșit", `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"verifica_text","arguments":{"text":5}}}`, analizaDeProba{}, 200, `"code":-32602`},
 		{"metodă necunoscută", `{"jsonrpc":"2.0","id":1,"method":"x"}`, analizaDeProba{}, 200, `"code":-32601`},
@@ -97,7 +125,7 @@ func TestDoarGazdele(t *testing.T) {
 }
 
 func TestJurnalulNuAreText(t *testing.T) {
-	for _, a := range []analizaDeProba{{}, {errors.New("baza")}} {
+	for _, a := range []analizaDeProba{{}, {err: errors.New("baza")}} {
 		_, jurnal := cere(t, a, "POST", "/mcp", apel("Fraza utilizatorului"), nil)
 		if jurnal == "" || strings.Contains(jurnal, "Fraza") {
 			t.Errorf("jurnal: %q", jurnal)

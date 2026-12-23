@@ -12,6 +12,10 @@ func (v *trecere) bucataExista(b string) bool {
 		v.Baza.Doom.Prefixe[strings.ToLower(b)] || len(v.Baza.Citiri(b+"ă")) > 0
 }
 
+// Singura excepție a regulii „î din interior se scrie â”: prezentul verbului „a fi”, care a trecut la „u”.
+// Fără ea, „sînt” ar da „sânt”, alt cuvânt (forma populară a lui „sfânt”).
+var aFi = map[string]string{"sînt": "sunt", "sîntem": "suntem", "sînteți": "sunteți"}
+
 // grafieNoua: „cînd” dă „când”, dacă forma cu â există, iar cea cu î nu e un cuvânt de sine stătător.
 func (v *trecere) grafieNoua(c cuvant) string {
 	r := []rune(c.w)
@@ -30,13 +34,49 @@ func (v *trecere) grafieNoua(c cuvant) string {
 	return nou
 }
 
+// ePrescurtare: „nr.”, „dvs.”, „fact. din”. Un cuvânt fără nicio vocală nu poate fi cuvânt românesc întreg, iar unul scurt,
+// urmat de punct și de o continuare cu literă mică sau cifră, e tăiat cu bună știință.
+func ePrescurtare(c cuvant) bool {
+	litere := []rune(c.mic)
+	if len(litere) < 2 || strings.ContainsFunc(c.mic, func(r rune) bool { return !unicode.IsLetter(r) }) {
+		return false
+	}
+	return !strings.ContainsAny(c.mic, "aeiouyăâî") || c.prescurtat && len(litere) <= 5
+}
+
+// derivat: „neînregistrate”, „redenumit”, „nereînnoit”. „ne-” și „re-” se pun liber în fața cuvintelor, iar dicționarul
+// nu are toate rezultatele: cuvântul e bun dacă restul lui există. „ne-” cere un nume, un participiu sau un gerunziu; „re-”, un verb.
+func (v *trecere) derivat(w string) bool {
+	are := func(rest string, bun func(baza.Citire) bool) bool {
+		return len([]rune(rest)) >= 5 && vreuna(v.Baza.Intregi(rest), func(x baza.Citire) bool { return x.Forma == rest && bun(x) })
+	}
+	verbal := func(x baza.Citire) bool { return x.F.Verb() }
+	negabil := func(x baza.Citire) bool {
+		return nominal(x) || strings.Contains(x.F.Descriere, "Participiu") || strings.Contains(x.F.Descriere, "Gerunziu")
+	}
+	if rest, ok := strings.CutPrefix(w, "ne"); ok {
+		if are(rest, negabil) {
+			return true
+		}
+		if rest, ok := strings.CutPrefix(rest, "re"); ok && are(rest, func(x baza.Citire) bool { return verbal(x) && negabil(x) }) {
+			return true
+		}
+	}
+	rest, ok := strings.CutPrefix(w, "re")
+	return ok && are(rest, verbal)
+}
+
 func eSigla(w string) bool {
 	return strings.ContainsFunc(w, unicode.IsDigit) || len([]rune(w)) > 1 && w == strings.ToUpper(w)
 }
 
+// maxGhicite: pentru câte cuvinte necunoscute dintr-un text se caută forme apropiate; căutarea e cea mai scumpă.
+const maxGhicite = 15
+
 // existenta caută cuvintele care nu sunt în dicționar. Ce lipsește se dă ca „necunoscut”, nu ca greșit.
 func (v *trecere) existenta(cuv []cuvant) (semnale []Semnal, poateNume []string) {
 	nume := map[string]bool{} // cu literă mare în interiorul propoziției
+	ghicite := 0
 	for _, c := range cuv {
 		if !c.prim && eMare(c.w) {
 			nume[c.w] = true
@@ -47,12 +87,17 @@ func (v *trecere) existenta(cuv []cuvant) (semnale []Semnal, poateNume []string)
 		if eSigla(c.w) {
 			continue
 		}
+		if nou, ok := aFi[c.mic]; ok {
+			s.Motiv, s.Recomandat = "grafie veche: formele verbului „a fi” se scriu cu u", []string{caLa(c.w, nou)}
+			semnale = append(semnale, s)
+			continue
+		}
 		if nou := v.grafieNoua(c); nou != "" {
 			s.Motiv, s.Recomandat = "grafie veche: î din interiorul cuvântului se scrie â", []string{nou}
 			semnale = append(semnale, s)
 			continue
 		}
-		if len(c.citiri) > 0 || len(v.Baza.Doom.Articole(c.w)) > 0 {
+		if len(c.citiri) > 0 || len(v.Baza.Doom.Articole(c.w)) > 0 || ePrescurtare(c) || v.derivat(c.mic) {
 			continue
 		}
 		var lipsa []string
@@ -106,6 +151,15 @@ func (v *trecere) existenta(cuv []cuvant) (semnale []Semnal, poateNume []string)
 			s.Motiv = "există doar legat cu cratimă de alt cuvânt"
 		default:
 			s.Motiv = "nu e în dicționar; poate fi greșit sau un cuvânt care lipsește de acolo"
+			if ghicite < maxGhicite && !v.intreStraine(cuv, i) {
+				ghicite++
+				for _, f := range v.Baza.Apropiate(c.mic, 3) {
+					s.Apropiate = append(s.Apropiate, caLa(c.w, f))
+				}
+			}
+			if len(s.Apropiate) > 0 {
+				s.Motiv += "; „apropiate” sunt cuvinte din dicționar care seamănă la scriere, ghicite: alegi unul numai dacă are sensul pe care îl voiai"
+			}
 		}
 		semnale = append(semnale, s)
 	}

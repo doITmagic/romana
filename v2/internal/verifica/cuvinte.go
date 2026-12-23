@@ -20,6 +20,7 @@ type cuvant struct {
 	a, b       int // poziția în octeți
 	prim       bool
 	lipitDupa  bool // între el și cuvântul următor e doar un spațiu
+	prescurtat bool // urmat de punct și apoi de literă mică sau cifră: „nr. 12”, „fact. din”
 	citiri     []baza.Citire
 	citiriToat []baza.Citire
 }
@@ -27,10 +28,13 @@ type cuvant struct {
 var (
 	sedile = strings.NewReplacer("ş", "ș", "ţ", "ț", "Ş", "Ș", "Ţ", "Ț", "‑", "-", "’", "'")
 	// Ce nu e text românesc: cod, adrese, etichete. Se sar, fără să se mute pozițiile.
-	reSarit = regexp.MustCompile("(?s)```.*?(?:```|\\z)|`[^`\n]*`|\\]\\([^)\\s]*\\)|https?://[^\\s)>\\]]+|www\\.[^\\s)>\\]]+|[\\w.+-]+@[\\w-]+\\.[\\w.]+|</?[a-zA-Z][^>\n]*>|\\{\\{.*?\\}\\}")
+	reSarit = regexp.MustCompile("(?s)```.*?(?:```|\\z)|`[^`\n]*`|\\]\\([^)\\s]*\\)|https?://[^\\s)>\\]]+|www\\.[^\\s)>\\]]+|[\\w.+-]+@[\\w-]+\\.[\\w.]+|</?[a-zA-Z][^>\n]*>|\\{\\{.*?\\}\\}" +
+		// nume de fișiere și de site-uri: „autorizatie-construire.jpg”
+		"|[\\p{L}\\p{N}_-]+(?:\\.[\\p{L}\\p{N}_-]+)*\\.[a-z][a-z0-9]{1,4}\\b")
 	// Semnele Markdown lipite de cuvinte nu întrerup vecinătatea: „o **femeie** gravida”.
-	reAccente = regexp.MustCompile(`\*+|_{1,3}|~~`)
-	reLista   = regexp.MustCompile(`^\s*(?:[-*+•]|\d+[.)]|#{1,6}|>|\|)*\s*$`)
+	reAccente   = regexp.MustCompile(`\*+|_{1,3}|~~`)
+	rePunctApoi = regexp.MustCompile(`^\.[ \t\x{a0}]*[\p{Ll}\p{N}]`)
+	reLista     = regexp.MustCompile(`^\s*(?:[-*+•]|\d+[.)]|#{1,6}|>|\|)*\s*$`)
 )
 
 func curata(s string) string { return sedile.Replace(norm.NFC.String(s)) }
@@ -54,6 +58,7 @@ func (v *trecere) cuvinte(text string) []cuvant {
 		c.w = curata(c.text)
 		c.mic = strings.ToLower(c.w)
 		c.prim = incepePropozitia(text[:m[0]])
+		c.prescurtat = rePunctApoi.MatchString(text[m[1]:])
 		c.citiriToat = v.Baza.Citiri(c.w)
 		for _, x := range c.citiriToat {
 			if !x.Lipit {
