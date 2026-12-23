@@ -180,7 +180,7 @@ func (v *trecere) existenta(cuv []cuvant) (semnale []Semnal, poateNume []string)
 			// Când cuvântul de bază există, o ghicire ar duce spre alt cuvânt („contestatarul”).
 			if !cuBaza && ghicite < maxGhicite && !v.intreStraine(cuv, i) {
 				ghicite++
-				for _, f := range v.Baza.Apropiate(c.mic, 3) {
+				for _, f := range v.Baza.Apropiate(c.mic, 5) {
 					s.Apropiate = append(s.Apropiate, caLa(c.w, f))
 				}
 			}

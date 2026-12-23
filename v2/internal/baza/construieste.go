@@ -15,8 +15,9 @@ import (
 // Din export rămâne tot ce ține de dicționar. Subtitrările, paginile adunate de pe alte site-uri,
 // indexul de căutare în text și datele site-ului nu se copiază.
 var pasi = []string{
-	`CREATE TABLE lexem(id INTEGER PRIMARY KEY, lema TEXT NOT NULL, tip TEXT)`,
-	`INSERT INTO lexem SELECT id, formNoAccent, modelType FROM dex.Lexeme`,
+	// frecventa: cât de des e folosit cuvântul în textele românești, între 0 și 1, după dexonline.
+	`CREATE TABLE lexem(id INTEGER PRIMARY KEY, lema TEXT NOT NULL, tip TEXT, frecventa REAL NOT NULL DEFAULT 0)`,
+	`INSERT INTO lexem SELECT id, formNoAccent, modelType, coalesce(frequency, 0) FROM dex.Lexeme`,
 	`CREATE TABLE flexiune(id INTEGER PRIMARY KEY, descriere TEXT, tip TEXT, gen INT, numar INT, caz INT, articol INT)`,
 	`INSERT INTO flexiune SELECT id, description, modelType, gender, number, "case", article FROM dex.Inflection`,
 	`CREATE TABLE forma(forma TEXT NOT NULL, lexem INT, flexiune INT, recomandat INT, lipit INT)`,

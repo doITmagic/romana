@@ -133,7 +133,7 @@ func TestApropiate(t *testing.T) {
 			t.Fatal(err)
 		}
 		if len(r.Semnale) != 1 || r.Semnale[0].Fel != FelNecunoscut || !slices.Contains(r.Semnale[0].Apropiate, vreau) ||
-			len(r.Semnale[0].Apropiate) > 3 || len(r.Semnale[0].Recomandat) > 0 || r.Corectat != "" {
+			len(r.Semnale[0].Apropiate) > 5 || len(r.Semnale[0].Recomandat) > 0 || r.Corectat != "" {
 			t.Errorf("%q: voiam %q între apropiate, fără formă sigură; am primit %+v, corectat %q", text, vreau, r.Semnale, r.Corectat)
 		}
 	}

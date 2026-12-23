@@ -30,11 +30,13 @@ func exportMic(t *testing.T) (dex, doom string) {
 		}
 	}
 	ruleaza(dex,
-		`CREATE TABLE Lexeme(id, formNoAccent, modelType)`, `INSERT INTO Lexeme VALUES (1,'casă','F'),(2,'lui','T')`,
+		`CREATE TABLE Lexeme(id, formNoAccent, modelType, frequency)`,
+		`INSERT INTO Lexeme VALUES (1,'casă','F',0.99),(2,'lui','T',1),(3,'caso','F',0.5),(4,'masă','F',0.98),(5,'casare','F',0.9),(6,'casarele','F',0.1)`,
 		`CREATE TABLE Inflection(id, description, modelType, gender, number, "case", article)`,
 		`INSERT INTO Inflection VALUES (9,'Substantiv feminin, Nominativ-Acuzativ, singular, nearticulat','F',2,1,1,1),(85,'Formă unică','T',0,0,0,0)`,
 		`CREATE TABLE InflectedForm(formNoAccent, lexemeId, inflectionId, recommended, apheresis, apocope)`,
-		`INSERT INTO InflectedForm VALUES ('casă',1,9,1,0,0),('casă',1,9,1,0,0),('i',2,85,1,1,0)`,
+		`INSERT INTO InflectedForm VALUES ('casă',1,9,1,0,0),('casă',1,9,1,0,0),('i',2,85,1,1,0),('caso',3,9,1,0,0),('masă',4,9,1,0,0),
+			('casare',5,9,1,0,0),('casarele',6,9,1,0,0)`,
 		`CREATE TABLE EntryLexeme(lexemeId, entryId, entryRank)`, `INSERT INTO EntryLexeme VALUES (1,7,1)`,
 		`CREATE TABLE Source(id, shortName, name, displayOrder)`, `INSERT INTO Source VALUES (1,'Al nostru','Dicționarul nostru',1)`,
 		`CREATE TABLE Definition(id, sourceId, internalRep, status)`,
@@ -75,6 +77,17 @@ func TestConstruieste(t *testing.T) {
 	}
 	if x := c.DoarDiacritice("casa"); !slices.Equal(x, []string{"casă"}) {
 		t.Errorf("DoarDiacritice(casa) = %v", x)
+	}
+	// La o literă distanță, cuvântul mai des folosit vine întâi; greșeala poate fi și în prima literă.
+	if x := c.Apropiate("casî", 5); !slices.Equal(x, []string{"casă", "caso"}) {
+		t.Errorf("Apropiate(casî) = %v", x)
+	}
+	if x := c.Apropiate("vasă", 5); !slices.Equal(x, []string{"casă", "masă"}) {
+		t.Errorf("Apropiate(vasă) = %v", x)
+	}
+	// La trei litere distanță intră numai cuvintele foarte des folosite.
+	if x := c.Apropiate("casaxyzle", 5); len(x) != 0 {
+		t.Errorf("Apropiate(casaxyzle) = %v", x)
 	}
 	if x := c.Definitii("casă", 5); len(x) != 1 || x[0].Text != "CASĂ Loc în care stai." || x[0].Sursa != "Al nostru" {
 		t.Errorf("Definitii(casă) = %+v", x)
