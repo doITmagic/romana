@@ -1,6 +1,7 @@
 package verifica
 
 import (
+	"slices"
 	"strings"
 	"unicode"
 
@@ -66,6 +67,26 @@ func (v *trecere) derivat(w string) bool {
 	return ok && are(rest, verbal)
 }
 
+// Terminațiile cu care se declină un substantiv masculin sau neutru terminat în consoană: o clasă închisă a gramaticii.
+var terminatii = []string{"urilor", "urile", "ului", "ilor", "elor", "uri", "ele", "ule", "ul", "ii", "i", "e"}
+
+// bazaCunoscuta taie terminația și dă cuvântul rămas, dacă e în dicționar: „contestatorul” dă „contestator”.
+// „fara” e adevărat când dicționarul îl are fără nicio formă de declinare.
+func (v *trecere) bazaCunoscuta(w string) (fara, ok bool) {
+	for _, t := range terminatii {
+		b, taiat := strings.CutSuffix(w, t)
+		r := []rune(b)
+		if !taiat || len(r) < 5 || strings.ContainsRune("aeiouăâî", r[len(r)-1]) {
+			continue
+		}
+		c := slices.DeleteFunc(v.Baza.Intregi(b), func(x baza.Citire) bool { return x.Forma != b })
+		if len(c) > 0 {
+			return toate(c, func(x baza.Citire) bool { return x.F.Tip == "T" }), true
+		}
+	}
+	return false, false
+}
+
 func eSigla(w string) bool {
 	return strings.ContainsFunc(w, unicode.IsDigit) || len([]rune(w)) > 1 && w == strings.ToUpper(w)
 }
@@ -98,6 +119,11 @@ func (v *trecere) existenta(cuv []cuvant) (semnale []Semnal, poateNume []string)
 			continue
 		}
 		if len(c.citiri) > 0 || len(v.Baza.Doom.Articole(c.w)) > 0 || ePrescurtare(c) || v.derivat(c.mic) {
+			continue
+		}
+		// „contestatorul”: dicționarul are cuvântul, dar fără formele lui; cu o terminație obișnuită, forma e bună.
+		faraForme, cuBaza := v.bazaCunoscuta(c.mic)
+		if faraForme && !strings.Contains(c.w, "-") {
 			continue
 		}
 		var lipsa []string
@@ -151,7 +177,8 @@ func (v *trecere) existenta(cuv []cuvant) (semnale []Semnal, poateNume []string)
 			s.Motiv = "există doar legat cu cratimă de alt cuvânt"
 		default:
 			s.Motiv = "nu e în dicționar; poate fi greșit sau un cuvânt care lipsește de acolo"
-			if ghicite < maxGhicite && !v.intreStraine(cuv, i) {
+			// Când cuvântul de bază există, o ghicire ar duce spre alt cuvânt („contestatarul”).
+			if !cuBaza && ghicite < maxGhicite && !v.intreStraine(cuv, i) {
 				ghicite++
 				for _, f := range v.Baza.Apropiate(c.mic, 3) {
 					s.Apropiate = append(s.Apropiate, caLa(c.w, f))

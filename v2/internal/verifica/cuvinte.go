@@ -20,7 +20,7 @@ type cuvant struct {
 	a, b       int // poziția în octeți
 	prim       bool
 	lipitDupa  bool // între el și cuvântul următor e doar un spațiu
-	prescurtat bool // urmat de punct și apoi de literă mică sau cifră: „nr. 12”, „fact. din”
+	prescurtat bool // urmat de punct și apoi de literă mică, cifră sau siglă: „nr. 12”, „fact. din”, „inv. DC-3323”
 	citiri     []baza.Citire
 	citiriToat []baza.Citire
 }
@@ -33,7 +33,7 @@ var (
 		"|[\\p{L}\\p{N}_-]+(?:\\.[\\p{L}\\p{N}_-]+)*\\.[a-z][a-z0-9]{1,4}\\b")
 	// Semnele Markdown lipite de cuvinte nu întrerup vecinătatea: „o **femeie** gravida”.
 	reAccente   = regexp.MustCompile(`\*+|_{1,3}|~~`)
-	rePunctApoi = regexp.MustCompile(`^\.[ \t\x{a0}]*[\p{Ll}\p{N}]`)
+	rePunctApoi = regexp.MustCompile(`^\.[ \t\x{a0}]*(?:[\p{Ll}\p{N}]|\p{Lu}[\p{Lu}\p{N}]+(?:[^\p{Ll}]|$))`)
 	reLista     = regexp.MustCompile(`^\s*(?:[-*+•]|\d+[.)]|#{1,6}|>|\|)*\s*$`)
 )
 

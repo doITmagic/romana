@@ -142,7 +142,7 @@ func TestApropiate(t *testing.T) {
 // Un cuvânt stâlcit nu trece drept prescurtare sau derivat.
 func TestStalciteRamanSemnalate(t *testing.T) {
 	v := verificator(t)
-	for _, text := range []string{"A fost o nevoe mare.", "Au lucrile gata. apoi pleacă.", "Voi reîntregeți lista.", "Este neînregistrte."} {
+	for _, text := range []string{"A fost o piesă inv. Apoi a plecat.", "A fost o nevoe mare.", "Au lucrile gata. apoi pleacă.", "Voi reîntregeți lista.", "Este neînregistrte."} {
 		r, err := v.Verifica(t.Context(), text, nil)
 		if err != nil {
 			t.Fatal(err)
@@ -186,6 +186,7 @@ func TestFrazeBune(t *testing.T) {
 		"Factura nr. 12 din nr. crt. 3, fact. din mai, este pentru dvs. și a rămas la pct. 4.",
 		"Sumele neînregistrate, avansul nerestituit, formularul necompletat și fișierul redenumit; neprimind răspuns, a plecat.",
 		"Vezi autorizatie-construire.jpg, tabel_final.xlsx și pagina exemplu.ro.",
+		"Vezi fact. HP 20871 și nr. inv. DC-3323. Contestatorul a scris, iar cererea contestatorului a fost primită.",
 		"Criticii îi spune că a greșit. Vecinii au plecat. Părinții a doi copii au venit.",
 		"Doi vin mâine, acei care cad. Vreo doi au plecat, iar două fete mari au rămas.",
 		"Un bilet de o zi, o oră și un minut. O sută de oameni, un fost ministru.",
