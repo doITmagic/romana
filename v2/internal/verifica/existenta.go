@@ -94,6 +94,9 @@ func eSigla(w string) bool {
 // maxGhicite: pentru câte cuvinte necunoscute dintr-un text se caută forme apropiate; căutarea e cea mai scumpă.
 const maxGhicite = 15
 
+// maxApropiate: câte cuvinte apropiate se dau pentru un cuvânt necunoscut.
+const maxApropiate = 8
+
 // existenta caută cuvintele care nu sunt în dicționar. Ce lipsește se dă ca „necunoscut”, nu ca greșit.
 func (v *trecere) existenta(cuv []cuvant) (semnale []Semnal, poateNume []string) {
 	nume := map[string]bool{} // cu literă mare în interiorul propoziției
@@ -173,6 +176,16 @@ func (v *trecere) existenta(cuv []cuvant) (semnale []Semnal, poateNume []string)
 		switch {
 		case len(lipsa) > 0:
 			s.Motiv = "nu e în dicționar: " + strings.Join(lipsa, ", ")
+			// „găsitându-l”: se caută partea necunoscută, iar restul se lipește la loc.
+			if len(lipsa) == 1 && ghicite < maxGhicite && !v.intreStraine(cuv, i) {
+				ghicite++
+				forme, _ := v.Baza.Apropiate(lipsa[0], maxApropiate)
+				for _, f := range forme {
+					parti := slices.Clone(bucati)
+					parti[slices.Index(bucati, lipsa[0])] = f
+					s.Apropiate = append(s.Apropiate, caLa(c.w, strings.Join(parti, "-")))
+				}
+			}
 		case len(c.citiriToat) > 0:
 			s.Motiv = "există doar legat cu cratimă de alt cuvânt"
 		default:
@@ -180,13 +193,19 @@ func (v *trecere) existenta(cuv []cuvant) (semnale []Semnal, poateNume []string)
 			// Când cuvântul de bază există, o ghicire ar duce spre alt cuvânt („contestatarul”).
 			if !cuBaza && ghicite < maxGhicite && !v.intreStraine(cuv, i) {
 				ghicite++
-				for _, f := range v.Baza.Apropiate(c.mic, 5) {
+				forme, baze := v.Baza.Apropiate(c.mic, maxApropiate)
+				for _, f := range forme {
 					s.Apropiate = append(s.Apropiate, caLa(c.w, f))
 				}
+				for _, l := range baze {
+					if f := v.Baza.FormeApropiate(l.ID, c.mic, maxApropiate); len(f) > 0 {
+						s.FormeBaza = append(s.FormeBaza, FormeBaza{l.Lema, f})
+					}
+				}
 			}
-			if len(s.Apropiate) > 0 {
-				s.Motiv += "; „apropiate” sunt cuvinte din dicționar care seamănă la scriere, ghicite: alegi unul numai dacă are sensul pe care îl voiai"
-			}
+		}
+		if len(s.Apropiate) > 0 {
+			s.Motiv += "; „apropiate” sunt cuvinte din dicționar care seamănă la scriere, ghicite: alegi unul numai dacă are sensul pe care îl voiai"
 		}
 		semnale = append(semnale, s)
 	}

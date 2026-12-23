@@ -79,14 +79,14 @@ func TestConstruieste(t *testing.T) {
 		t.Errorf("DoarDiacritice(casa) = %v", x)
 	}
 	// La o literă distanță, cuvântul mai des folosit vine întâi; greșeala poate fi și în prima literă.
-	if x := c.Apropiate("casî", 5); !slices.Equal(x, []string{"casă", "caso"}) {
+	if x, _ := c.Apropiate("casî", 5); !slices.Equal(x, []string{"casă", "caso"}) {
 		t.Errorf("Apropiate(casî) = %v", x)
 	}
-	if x := c.Apropiate("vasă", 5); !slices.Equal(x, []string{"casă", "masă"}) {
+	if x, _ := c.Apropiate("vasă", 5); !slices.Equal(x, []string{"casă", "masă"}) {
 		t.Errorf("Apropiate(vasă) = %v", x)
 	}
 	// La trei litere distanță intră numai cuvintele foarte des folosite.
-	if x := c.Apropiate("casaxyzle", 5); len(x) != 0 {
+	if x, _ := c.Apropiate("casaxyzle", 5); len(x) != 0 {
 		t.Errorf("Apropiate(casaxyzle) = %v", x)
 	}
 	if x := c.Definitii("casă", 5); len(x) != 1 || x[0].Text != "CASĂ Loc în care stai." || x[0].Sursa != "Al nostru" {

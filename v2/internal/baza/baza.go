@@ -317,117 +317,188 @@ func (b *Cititor) DoarDiacritice(forma string) []string {
 	return out
 }
 
-// Apropiate dă cel mult „cate” cuvinte din dicționar care seamănă la scriere cu un cuvânt necunoscut: aceleași prime litere
-// și cel mult două litere schimbate, lipsă, în plus sau inversate (una singură la cuvintele scurte; trei, dacă forma e a unui
-// cuvânt foarte des folosit). Din fiecare cuvânt se dă o singură formă, cea mai apropiată. Întâi vin cele mai puțin diferite,
-// iar între ele, cele mai des folosite. E o ghicire după scriere, nu după sens: cine o primește alege.
-func (b *Cititor) Apropiate(forma string, cate int) []string {
+// Apropiate dă cel mult „cate” cuvinte din dicționar care seamănă la scriere cu un cuvânt necunoscut. E o ghicire după scriere,
+// nu după sens: cine o primește alege. Intră, în ordine:
+//   - formele aflate la o singură literă distanță (schimbată, lipsă, în plus sau inversată), oriunde ar fi ea;
+//   - formele cu același început lung, adică ale aceluiași cuvânt de bază, chiar dacă terminația diferă mult („exploatarei” → „exploatării”);
+//   - formele cu aceleași prime litere, la două litere distanță; la trei, numai dacă e un cuvânt des folosit.
+//
+// În fiecare grupă vin întâi formele din care cuvântul scris a pierdut litere, apoi cuvintele mai des folosite.
+// Din același cuvânt de bază se dau cel mult trei forme.
+func (b *Cititor) Apropiate(forma string, cate int) (forme []string, baze []Lexem) {
 	litere := []rune(strings.ToLower(forma))
 	departe, inceput := 2, 3
 	switch {
 	case len(litere) < 4:
-		return nil
+		return nil, nil
 	case len(litere) < 6:
 		departe, inceput = 1, 2
 	}
-	larg := departe // până unde se caută: cu una mai departe la cuvintele des folosite
+	larg, prag := departe, frecventaMare // până unde se caută la cuvintele des folosite și cât de des
 	if departe == 2 {
 		larg = 3
 	}
-	prefix := string(litere[:inceput])
-	type gasit struct {
-		forma     string
-		lipsa     bool // cuvântul scris e forma aceasta cu litere sărite
-		distanta  int
-		frecventa float64
-		potrivire int // câte litere se potrivesc la început și la sfârșit
+	if len(litere) >= 10 {
+		prag = frecventaBuna
 	}
-	bune := map[string]gasit{} // după cuvântul de bază
+	radacina := max(5, len(litere)*6/10) // câte litere de la început trebuie să se potrivească pentru „același cuvânt de bază”
+	const (
+		laOLitera = iota
+		aceeasiRadacina
+		cuLitereSarite
+		altele
+	)
+	type gasit struct {
+		forma, lema                string
+		lexem, inceput             int
+		grupa, distanta, potrivire int
+		lipsa                      bool
+		frecventa                  float64
+	}
+	var toate []gasit
+	vazute := map[[2]string]bool{}
 	ia := func(r *sql.Rows) error {
 		var f, lema string
+		var lexem int
 		var frecventa float64
-		if err := r.Scan(&f, &lema, &frecventa); err != nil {
+		if err := r.Scan(&f, &lema, &frecventa, &lexem); err != nil {
 			return err
 		}
-		alt := []rune(f)
-		d := distanta(litere, alt, larg)
-		if d == 0 || d > larg || d > departe && frecventa < frecventaMare {
+		if vazute[[2]string{f, lema}] {
 			return nil
 		}
+		vazute[[2]string{f, lema}] = true
+		alt := []rune(f)
 		n := min(len(alt), len(litere))
-		inceput, sfarsit := 0, 0
-		for inceput < n && alt[inceput] == litere[inceput] {
-			inceput++
+		la, sf := 0, 0
+		for la < n && alt[la] == litere[la] {
+			la++
 		}
-		for sfarsit < n-inceput && alt[len(alt)-1-sfarsit] == litere[len(litere)-1-sfarsit] {
-			sfarsit++
+		for sf < n-la && alt[len(alt)-1-sf] == litere[len(litere)-1-sf] {
+			sf++
 		}
-		g := gasit{f, len(alt)-len(litere) == d, d, frecventa, inceput + sfarsit}
-		if v, ok := bune[lema]; !ok || maiBun(g.distanta, v.distanta, g.potrivire, v.potrivire, g.forma, v.forma) {
-			bune[lema] = g
+		g := gasit{forma: f, lema: lema, lexem: lexem, inceput: la, potrivire: la + sf, frecventa: frecventa, grupa: -1}
+		g.distanta = distanta(litere, alt, larg)
+		g.lipsa = len(alt)-len(litere) == g.distanta
+		switch {
+		case g.distanta == 0:
+			return nil
+		case g.distanta == 1:
+			g.grupa = laOLitera
+		case la >= radacina:
+			if g.distanta = distanta(litere, alt, 6); g.distanta <= 6 {
+				g.grupa = aceeasiRadacina
+			}
+		case g.distanta <= departe || g.distanta <= larg && frecventa >= prag:
+			g.grupa = altele
+			if g.lipsa {
+				g.grupa = cuLitereSarite
+			}
+		}
+		if g.grupa >= 0 {
+			toate = append(toate, g)
 		}
 		return nil
 	}
-	const q = `SELECT DISTINCT f.forma, l.lema, l.frecventa FROM forma f JOIN lexem l ON l.id = f.lexem WHERE f.recomandat = 1 AND f.lipit = 0 AND `
-	b.randuri(ia, q+`f.forma >= ? AND f.forma < ? AND length(f.forma) BETWEEN ? AND ?`,
-		prefix, prefix+"\U0010FFFF", len(litere)-larg, len(litere)+larg)
+	const q = `SELECT DISTINCT f.forma, l.lema, l.frecventa, l.id FROM forma f JOIN lexem l ON l.id = f.lexem WHERE f.recomandat = 1 AND f.lipit = 0 AND `
+	prefix := string(litere[:inceput])
+	b.randuri(ia, q+`f.forma >= ? AND f.forma < ? AND length(f.forma) BETWEEN ? AND ?`, prefix, prefix+"\U0010FFFF", len(litere)-larg, len(litere)+larg+1)
 	// Greșeala poate fi și în primele litere: acolo se încearcă toate cuvintele aflate la o singură literă distanță.
-	variante := laOLitera(litere, inceput)
+	variante := laOLiteraDe(litere, inceput)
 	for len(variante) > 0 {
 		n := min(500, len(variante))
 		b.randuri(ia, q+`f.forma IN (?`+strings.Repeat(",?", n-1)+`)`, variante[:n]...)
 		variante = variante[n:]
 	}
-	toate := make([]gasit, 0, len(bune))
-	for _, g := range bune {
-		toate = append(toate, g)
-	}
-	// Două grupe: cuvintele aflate la o literă distanță și cele mai îndepărtate. Din prima intră cel mult trei, ca să rămână
-	// loc și pentru a doua, unde vin întâi formele din care cuvântul scris a pierdut litere.
-	grupa := func(g gasit) int {
-		switch {
-		case g.distanta == 1:
+	nr := func(da bool) int {
+		if da {
 			return 0
-		case g.lipsa:
-			return 1
 		}
-		return 2
+		return 1
 	}
 	slices.SortFunc(toate, func(x, y gasit) int {
-		xl, yl := 1, 1 // în aceeași grupă, tot formele cu litere sărite vin întâi
-		if x.lipsa {
-			xl = 0
+		if x.grupa != y.grupa {
+			return cmp.Compare(x.grupa, y.grupa)
 		}
-		if y.lipsa {
-			yl = 0
+		if x.grupa == aceeasiRadacina { // aici contează întâi cât de mult seamănă
+			return cmp.Or(cmp.Compare(x.distanta, y.distanta), cmp.Compare(y.potrivire, x.potrivire), cmp.Compare(y.frecventa, x.frecventa), strings.Compare(x.forma, y.forma))
 		}
-		return cmp.Or(cmp.Compare(grupa(x), grupa(y)), cmp.Compare(xl, yl), cmp.Compare(y.frecventa, x.frecventa), cmp.Compare(x.distanta, y.distanta),
+		return cmp.Or(cmp.Compare(nr(x.lipsa), nr(y.lipsa)), cmp.Compare(y.frecventa, x.frecventa), cmp.Compare(x.distanta, y.distanta),
 			cmp.Compare(y.potrivire, x.potrivire), strings.Compare(x.forma, y.forma))
 	})
+	// Fiecare grupă are un număr de locuri, ca una să nu le ia pe toate; ce rămâne liber se dă celor lăsate pe dinafară.
+	locuri := [...]int{laOLitera: cate / 2, aceeasiRadacina: 2, cuLitereSarite: cate, altele: cate}
 	var out, rest []string
-	aproape := 0
+	dinLema := map[string]int{}
 	for _, g := range toate {
 		switch {
-		case slices.Contains(out, g.forma) || slices.Contains(rest, g.forma):
-		case g.distanta == 1 && aproape == 3:
+		case slices.Contains(out, g.forma) || slices.Contains(rest, g.forma) || dinLema[g.lema] == 3:
+		case locuri[g.grupa] == 0:
 			rest = append(rest, g.forma)
 		default:
 			out = append(out, g.forma)
-			if g.distanta == 1 {
-				aproape++
-			}
+			locuri[g.grupa]--
+			dinLema[g.lema]++
 		}
 	}
 	if len(out) > cate {
 		out = out[:cate]
 	}
-	return append(out, rest[:min(len(rest), cate-len(out))]...)
+	// Cuvintele de bază ale primelor potriviri care încep ca forma scrisă: din ele se pot da apoi toate formele apropiate.
+	for _, g := range toate {
+		if len(baze) < 2 && g.inceput >= 3 && !slices.ContainsFunc(baze, func(l Lexem) bool { return l.ID == g.lexem }) {
+			baze = append(baze, Lexem{g.lexem, g.lema})
+		}
+	}
+	return append(out, rest[:min(len(rest), cate-len(out))]...), baze
+}
+
+// Lexem e un cuvânt de bază din dicționar.
+type Lexem struct {
+	ID   int
+	Lema string
+}
+
+// FormaCe e o formă a unui cuvânt și ce formă este: „remedieze”, „Verb, Conjunctiv, prezent, persoana a III-a, singular”.
+type FormaCe struct {
+	Forma string `json:"forma"`
+	Ce    string `json:"ce"`
+}
+
+// FormeApropiate dă formele unui cuvânt de bază cele mai apropiate la scriere de cuvântul dat, cu ce este fiecare.
+func (b *Cititor) FormeApropiate(lexem int, scris string, cate int) []FormaCe {
+	litere := []rune(strings.ToLower(scris))
+	type gasit struct {
+		FormaCe
+		distanta int
+	}
+	var toate []gasit
+	for _, c := range dinCache(b, &b.lexeme, lexem, "f.lexem = ?") {
+		if !c.Recomandat || c.Lipit {
+			continue
+		}
+		if i := slices.IndexFunc(toate, func(g gasit) bool { return g.Forma == c.Forma }); i >= 0 {
+			if !strings.Contains(toate[i].Ce, " / ") { // aceeași formă poate fi două lucruri: se spun primele două
+				toate[i].Ce += " / " + c.F.Descriere
+			}
+			continue
+		}
+		toate = append(toate, gasit{FormaCe{c.Forma, c.F.Descriere}, distanta(litere, []rune(c.Forma), 10)})
+	}
+	slices.SortStableFunc(toate, func(x, y gasit) int {
+		return cmp.Or(cmp.Compare(x.distanta, y.distanta), strings.Compare(x.Forma, y.Forma))
+	})
+	out := make([]FormaCe, 0, cate)
+	for _, g := range toate[:min(cate, len(toate))] {
+		out = append(out, g.FormaCe)
+	}
+	return out
 }
 
 const alfabet = "aăâbcdefghiîjklmnopqrsștțuvwxyz"
 
-// laOLitera dă cuvintele care diferă de cel dat printr-o singură literă, aflată între primele „pana”.
-func laOLitera(w []rune, pana int) []any {
+// laOLiteraDe dă cuvintele care diferă de cel dat printr-o singură literă, aflată între primele „pana”.
+func laOLiteraDe(w []rune, pana int) []any {
 	var out []any
 	pune := func(r []rune) { out = append(out, string(r)) }
 	for i := range pana {
@@ -449,12 +520,11 @@ func laOLitera(w []rune, pana int) []any {
 	return out
 }
 
-// frecventaMare: de la ce frecvență în sus un cuvânt e socotit foarte des folosit.
-const frecventaMare = 0.97
-
-func maiBun(d1, d2, p1, p2 int, f1, f2 string) bool {
-	return cmp.Or(cmp.Compare(d1, d2), cmp.Compare(p2, p1), strings.Compare(f1, f2)) < 0
-}
+// De la ce frecvență în sus un cuvânt e socotit foarte des folosit, respectiv des folosit.
+const (
+	frecventaMare = 0.97
+	frecventaBuna = 0.9
+)
 
 // distanta numără literele schimbate, lipsă, în plus sau inversate între două cuvinte; peste „maxim” se oprește.
 func distanta(a, b []rune, maxim int) int {

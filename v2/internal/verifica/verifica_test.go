@@ -133,9 +133,45 @@ func TestApropiate(t *testing.T) {
 			t.Fatal(err)
 		}
 		if len(r.Semnale) != 1 || r.Semnale[0].Fel != FelNecunoscut || !slices.Contains(r.Semnale[0].Apropiate, vreau) ||
-			len(r.Semnale[0].Apropiate) > 5 || len(r.Semnale[0].Recomandat) > 0 || r.Corectat != "" {
+			len(r.Semnale[0].Apropiate) > 8 || len(r.Semnale[0].Recomandat) > 0 || r.Corectat != "" {
 			t.Errorf("%q: voiam %q între apropiate, fără formă sigură; am primit %+v, corectat %q", text, vreau, r.Semnale, r.Corectat)
 		}
+	}
+}
+
+// Când greșeala e în terminație, forma bună vine între formele cuvântului de bază, cu ce formă este.
+func TestFormeAleBazei(t *testing.T) {
+	v := verificator(t)
+	for text, vreau := range map[string]string{
+		"Trebuie să remediaze defectul.": "remedieze", "Costul exploatarei a crescut.": "exploatării", "Am citit două recenzi.": "recenzii",
+	} {
+		r, err := v.Verifica(t.Context(), text, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		gasit := false
+		for _, s := range r.Semnale {
+			for _, b := range s.FormeBaza {
+				for _, f := range b.Forme {
+					gasit = gasit || f.Forma == vreau && f.Ce != ""
+				}
+			}
+		}
+		if !gasit || r.Corectat != "" {
+			t.Errorf("%q: voiam %q între formele bazei; am primit %+v", text, vreau, r.Semnale)
+		}
+	}
+}
+
+// La un cuvânt cu cratimă se caută partea necunoscută, iar restul se lipește la loc.
+func TestApropiateCuCratima(t *testing.T) {
+	v := verificator(t)
+	r, err := v.Verifica(t.Context(), "L-am văzut izoland-o de restul.", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(r.Semnale) != 1 || !slices.Contains(r.Semnale[0].Apropiate, "izolând-o") {
+		t.Errorf("voiam „izolând-o” între apropiate; am primit %+v", r.Semnale)
 	}
 }
 

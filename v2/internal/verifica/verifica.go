@@ -28,21 +28,28 @@ const (
 )
 
 type Semnal struct {
-	Gasit      string   `json:"gasit"`
-	Inceput    int      `json:"inceput"` // în caractere Unicode, de la 0
-	Sfarsit    int      `json:"sfarsit"`
-	Fel        string   `json:"fel"`
-	Motiv      string   `json:"motiv"`
-	Recomandat []string `json:"recomandat,omitempty"`         // forma bună, numai când e sigură
-	Diacritice []string `json:"cu_alte_diacritice,omitempty"` // cuvinte care există și diferă doar prin diacritice; nesigure
-	Apropiate  []string `json:"apropiate,omitempty"`          // cuvinte din dicționar care seamănă la scriere; ghicite, nu se pun singure
-	Doom3      []string `json:"doom3,omitempty"`
-	Aplicat    bool     `json:"aplicat,omitempty"` // forma recomandată e deja pusă în „text_corectat”
+	Gasit      string      `json:"gasit"`
+	Inceput    int         `json:"inceput"` // în caractere Unicode, de la 0
+	Sfarsit    int         `json:"sfarsit"`
+	Fel        string      `json:"fel"`
+	Motiv      string      `json:"motiv"`
+	Recomandat []string    `json:"recomandat,omitempty"`         // forma bună, numai când e sigură
+	Diacritice []string    `json:"cu_alte_diacritice,omitempty"` // cuvinte care există și diferă doar prin diacritice; nesigure
+	Apropiate  []string    `json:"apropiate,omitempty"`          // cuvinte din dicționar care seamănă la scriere; ghicite, nu se pun singure
+	FormeBaza  []FormeBaza `json:"forme_ale_bazei,omitempty"`    // formele cuvintelor de bază găsite, cele mai apropiate de ce s-a scris; tot ghicite
+	Doom3      []string    `json:"doom3,omitempty"`
+	Aplicat    bool        `json:"aplicat,omitempty"` // forma recomandată e deja pusă în „text_corectat”
 
 	a, b     int
 	leme     []string
 	alege    bool
 	dupaSens bool // are o formă recomandată, dar alegerea ține de sensul frazei
+}
+
+// FormeBaza: un cuvânt de bază și formele lui cele mai apropiate de cuvântul scris, fiecare cu ce formă este.
+type FormeBaza struct {
+	Baza  string         `json:"baza"`
+	Forme []baza.FormaCe `json:"forme"`
 }
 
 type Alegere struct {
