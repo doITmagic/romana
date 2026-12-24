@@ -30,11 +30,10 @@ const (
 		"„necunoscut” nu înseamnă greșit: cuvântul poate lipsi din dicționar; îl schimbi doar dacă știi sigur forma bună. " +
 		"„cu_alte_diacritice” sunt cuvinte care există, dar pot avea alt sens: le folosești numai dacă se potrivesc în frază. " +
 		"„apropiate” sunt cuvinte din dicționar care doar seamănă la scriere cu unul necunoscut: sunt ghicite, alegi unul numai dacă are sensul voit. " +
-		"„forme_ale_bazei” sunt formele acelorași cuvinte de bază, fiecare cu ce formă este; dacă niciuna nu se potrivește, lași cuvântul cum e. " +
-		"„potrivire_slaba”: true înseamnă că niciun cuvânt apropiat nu e la o singură literă distanță: acolo ghicirea greșește des. " +
 		"Formele de la „corecte_nu_le_schimba” rămân cum sunt. La „alege_dupa_sens” ambele scrieri există: schimbi numai dacă sensul frazei e clar al celeilalte. " +
 		"Cu „corecteaza”: true primești și „text_corectat”, textul cu formele sigure deja puse; semnalele rezolvate așa au „aplicat”: true, " +
 		"iar pozițiile rămân cele din textul trimis. " +
+		"Cu „forme_ale_bazei”: true primești, lângă „apropiate”, și formele acelorași cuvinte de bază, fiecare cu ce formă este; tot ghicite. " +
 		"Restul (sensul, celelalte acorduri, punctuația) îl corectezi tu."
 )
 
@@ -172,6 +171,8 @@ func unealta() any {
 					"description": "Opțional: cuvinte pentru care vrei definițiile, chiar dacă sunt scrise corect."},
 				"corecteaza": map[string]any{"type": "boolean",
 					"description": "Opțional: true ca să primești și „text_corectat”, textul cu formele sigure deja puse."},
+				"forme_ale_bazei": map[string]any{"type": "boolean",
+					"description": "Opțional: true ca să primești, la cuvintele necunoscute, și formele cuvintelor de bază apropiate, fiecare cu ce formă este."},
 			},
 		},
 		"annotations": map[string]bool{"readOnlyHint": true, "openWorldHint": false},
@@ -185,10 +186,11 @@ func (s *Serviciu) cheama(ctx context.Context, param json.RawMessage) (any, *ero
 			Text    string   `json:"text"`
 			Explica []string `json:"explica"`
 			Corect  bool     `json:"corecteaza"`
+			Forme   bool     `json:"forme_ale_bazei"`
 		} `json:"arguments"`
 	}
 	if err := json.Unmarshal(param, &p); err != nil {
-		return nil, &eroareRPC{-32602, "parametri greșiți: „text” e un șir, „explica” o listă de șiruri, „corecteaza” e true sau false"}
+		return nil, &eroareRPC{-32602, "parametri greșiți: „text” e un șir, „explica” o listă de șiruri, „corecteaza” și „forme_ale_bazei” sunt true sau false"}
 	}
 	if p.Nume != numeUnealta {
 		return nil, &eroareRPC{-32602, "unealtă necunoscută; există doar " + numeUnealta}
@@ -205,8 +207,13 @@ func (s *Serviciu) cheama(ctx context.Context, param json.RawMessage) (any, *ero
 	}
 	if !p.Arg.Corect { // textul corectat se dă numai la cerere
 		r.Corectat = ""
-		for i := range r.Semnale {
+	}
+	for i := range r.Semnale {
+		if !p.Arg.Corect {
 			r.Semnale[i].Aplicat = false
+		}
+		if !p.Arg.Forme { // la fel și formele cuvintelor de bază
+			r.Semnale[i].FormeBaza = nil
 		}
 	}
 	text, err := codat(r)

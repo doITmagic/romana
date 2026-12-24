@@ -21,7 +21,8 @@ type analizaDeProba struct {
 
 func (a analizaDeProba) Verifica(_ context.Context, text string, _ []string) (verifica.Raport, error) {
 	if a.corectat {
-		return verifica.Raport{Semnale: []verifica.Semnal{{Gasit: "un rudă", Aplicat: true}}, Corectat: "o rudă"}, a.err
+		return verifica.Raport{Semnale: []verifica.Semnal{{Gasit: "un rudă", Aplicat: true,
+			FormeBaza: []verifica.FormeBaza{{Baza: "rudă"}}}}, Corectat: "o rudă"}, a.err
 	}
 	return verifica.Raport{Curat: true, Semnale: []verifica.Semnal{}}, a.err
 }
@@ -44,6 +45,24 @@ func TestTextCorectatLaCerere(t *testing.T) {
 		}
 		if !c.are && (strings.Contains(corp, "text_corectat") || strings.Contains(corp, "aplicat")) {
 			t.Errorf("textul corectat a ieșit fără să fie cerut: %.300s", corp)
+		}
+	}
+}
+
+// Formele cuvintelor de bază se dau numai celui care le cere.
+func TestFormeAleBazeiLaCerere(t *testing.T) {
+	cuArg := func(cere bool) string {
+		b, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+			"params": map[string]any{"name": numeUnealta, "arguments": map[string]any{"text": "un rudă", "forme_ale_bazei": cere}}})
+		return string(b)
+	}
+	for _, c := range []struct {
+		corp string
+		are  bool
+	}{{apel("un rudă"), false}, {cuArg(false), false}, {cuArg(true), true}} {
+		w, _ := cere(t, analizaDeProba{corectat: true}, "POST", "/mcp", c.corp, nil)
+		if are := strings.Contains(w.Body.String(), "forme_ale_bazei"); are != c.are {
+			t.Errorf("formele bazei prezente: %v, voiam %v; corp %.300s", are, c.are, w.Body.String())
 		}
 	}
 }

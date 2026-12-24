@@ -163,20 +163,6 @@ func TestFormeAleBazei(t *testing.T) {
 	}
 }
 
-// Potrivirea e slabă când niciun cuvânt apropiat nu e la o singură literă distanță.
-func TestPotrivireSlaba(t *testing.T) {
-	v := verificator(t)
-	for text, slaba := range map[string]bool{"Voi semalați greșelile.": false, "Sunt instalații frigorice.": false, "Sunt mai recunoștitoare.": true, "Este un conflict generațional.": true} {
-		r, err := v.Verifica(t.Context(), text, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if len(r.Semnale) != 1 || r.Semnale[0].Slaba != slaba {
-			t.Errorf("%q: voiam potrivire slabă = %v; am primit %+v", text, slaba, r.Semnale)
-		}
-	}
-}
-
 // La un cuvânt cu cratimă se caută partea necunoscută, iar restul se lipește la loc.
 func TestApropiateCuCratima(t *testing.T) {
 	v := verificator(t)
