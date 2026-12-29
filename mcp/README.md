@@ -1,6 +1,6 @@
 # Romanian MCP tools
 
-[Guide in Romanian](../docs/mcp.md) · [Project and installation](../README.md) · [Contributor instructions](../AGENTS.md)
+[How an agent uses the tools](../README.md#guide-for-ai-agents-using-the-mcp-tools) · [Guide in Romanian](../docs/mcp.md) · [Project and installation](../README.md) · [Contributor instructions](../AGENTS.md)
 
 This reference covers the HTTP service and the local stdio server in this repository. The separate experimental service in [`v2/`](../v2/README.md) has its own code and README. Start with **`tools/list` on the connection the agent actually uses**. The two servers share a dispatcher and two tool names. Their inputs, evidence and output formats differ. A client may expose a smaller selection than the server.
 
@@ -18,7 +18,7 @@ This reference covers the HTTP service and the local stdio server in this reposi
 5. Find definitions containing all query terms in any order.
 6. Resolve an inflected form to candidate lemmas.
 7. Inspect inflected forms and grammatical labels.
-8. Identify variants and spellings recorded only as variants or unrecommended forms.
+8. Identify spellings that dexonline records only as unrecommended forms.
 9. Read DOOM 3 articles with printed page and stress marks when recovered.
 10. Search introductory DOOM 3 norms and retrieve section references.
 
@@ -190,7 +190,7 @@ The initial SQL query combines article headings, inflected forms and lemma spell
 |---|---|---:|
 | `doom` | Extracted title, article text and printed page | 10 |
 | `dex` | DEX definitions filtered to the lemma spelling | Up to 10 from the underlying search |
-| `forme` | `text`, grammatical `functie` and `varianta`, requested form first | 32 |
+| `forme` | `text`, grammatical `functie` and `varianta` (present and true when dexonline does not recommend the form), requested form first | 32 |
 | `relatii` | `arbore`, `sens`, optional `numar`, `tip` and `tinta` | 20 |
 
 The envelope has `cuvant`, `leme`, `limite` and applicable `sursa_doom`, `atribuire_dex` and `licenta_dex`. At most five nonempty lemmas survive. Look for `trunchiat` on the result and individual lemmas. Earlier SQL candidate limits can also narrow coverage. A grammatical label describes a possible reading of a form. No sentence-level choice is made.
@@ -206,11 +206,11 @@ The [HTTP handler](integrat.go) accepts nonblank text up to 20,000 characters. `
 #### Execution order and early exits
 
 1. [verifica.Text](../verifica/verifica.go) runs lint, checks the words and then builds a corrected copy internally. It tokenizes the **original** text, skips protected spans and identifiers, caches normalized form checks and tries eligible hyphenated or elided forms in parts when whole-form lookup fails.
-2. [StareForma](../dex/verifica_public.go) checks the exact spelling under its search key. It marks a variant when all matching form rows are variants or unrecommended. If no form matches, an exact article heading can establish presence. This step reads no definitions. Unknown spellings can receive up to five alternatives with the same key.
+2. [StareForma](../dex/verifica_public.go) checks the exact spelling under its search key. It marks a spelling as unrecommended when every matching form row has `recomandata=0`. The `varianta` column plays no part: it is the position of a form inside its paradigm cell („mie”, „mi”, „îmi”). If no form matches, an exact article heading can establish presence. This step reads no definitions. Unknown spellings can receive up to five alternatives with the same key.
 3. Possible names, acronyms, abbreviations and other unassessable items can carry `neverificat` internally. HTTP omits them and unknowns already covered by lint. With no Romanian diacritics anywhere and at least three unknown occurrences with suggestions, `fara_diacritice` carries a global note. Unknowns can still appear separately.
-4. `verificaIntegrat` tries explicit targets in order, then recorded variants, then unknowns with suggestions among the first 50 retained unknowns. It deduplicates successful cards by normalized target and stops admitting cards after five. **No global relevance comparison occurs.** An ordinary known spelling receives no automatic card solely because a rule mentions it.
+4. `verificaIntegrat` tries explicit targets in order, then unrecommended forms, then unknowns with suggestions among the first 50 retained unknowns. It deduplicates successful cards by normalized target and stops admitting cards after five. **No global relevance comparison occurs.** An ordinary known spelling receives no automatic card solely because a rule mentions it.
 5. For each attempted target, `vecinatate` takes up to 90 characters on each side of its first whole occurrence. `fisaCuvant` calls combined lookup and retains exact lemma or inflection matches, except for unknown spellings with alternatives. No surviving lemma means no card.
-6. For an explicit target, a single lemma must have multiple DOOM articles or multiple distinct DEX definition texts to pass. Multiple lemmas also qualify. Several senses inside one definition do not count separately. Variants and unknowns already carry a reason and bypass this ambiguity test.
+6. For an explicit target, a single lemma must have multiple DOOM articles or multiple distinct DEX definition texts to pass. Multiple lemmas also qualify. Several senses inside one definition do not count separately. Unrecommended forms and unknowns already carry a reason and bypass this ambiguity test.
 7. Only then does the tool obtain semantic hints, up to one introductory norm and up to two rule ID/title strings. The last two searches use the target alone. A rule reference is a lexical match, not a finding that the rule was broken.
 
 #### How the semantic score works
@@ -263,7 +263,7 @@ Code and addresses use the verifier’s existing exclusions. Abbreviations, bare
 | `fara_diacritice`, `trunchiat` | Optional document flag and capacity marker |
 | `limite` | Always present |
 
-The response never contains a corrected text. [trimite_feedback](#trimite_feedback) does not accept this tool name yet, and calls to it are not recorded in the usage statistics. Daily quotas still apply.
+The response never contains a corrected text. Daily quotas apply as for the other tools.
 
 ### trimite_feedback
 
@@ -271,7 +271,7 @@ The response never contains a corrected text. [trimite_feedback](#trimite_feedba
 {"unealta":"verifica_text","parere":"incomplet"}
 ```
 
-This is a write operation. [Input validation](feedback.go) accepts `unealta` set to `verifica_greseli`, `cauta_regula`, `cauta_dex`, `cauta_cuvant`, `verifica_text` or `server`, plus one `parere` from `util`, `neclar`, `prea_lung`, `incomplet`, `eroare`, `vreau_exemple`, `vreau_surse`, `vreau_variante` or `vreau_context`. Optional `cuvant` must match `^[a-zăâîșț]{1,50}$` and an exact normalized DEX headword. Omit it without DEX. Duplicate keys, extra properties and free-form comments are rejected.
+This is a write operation. [Input validation](feedback.go) accepts `unealta` set to `verifica_greseli`, `cauta_regula`, `cauta_dex`, `cauta_cuvant`, `verifica_text`, `analizeaza_grafia` or `server`, plus one `parere` from `util`, `neclar`, `prea_lung`, `incomplet`, `eroare`, `vreau_exemple`, `vreau_surse`, `vreau_variante` or `vreau_context`. Optional `cuvant` must match `^[a-zăâîșț]{1,50}$` and an exact normalized DEX headword. Omit it without DEX. Duplicate keys, extra properties and free-form comments are rejected.
 
 [Storage](../cmd/romana-public/feedback.go) appends a JSON line containing UTC `data`, `unealta`, `parere` and optional `cuvant` to a regular mode-0600 file. The IP is used for an in-memory limit of ten successful entries per UTC day and is absent from the record. The file stops accepting records at 10 MiB. Success returns `{"inregistrat":true}`. Storage or feedback quota failure returns a tool error. A rating does not update dictionary entries or scoring.
 
@@ -280,10 +280,10 @@ This is a write operation. [Input validation](feedback.go) accepts `unealta` set
 Start with an existing dictionary and keep network access disabled for local work.
 
 ```sh
-ROMANA_FARA_RETEA=1 romana mcp --offline --db "$HOME/.local/share/romana/dex.sqlite"
+ROMANA_FARA_RETEA=1 romana mcp --offline --db "$HOME/.local/share/romana/dex-4.sqlite"
 ```
 
-[cmdMCP](../cmd/romana/main.go) prepares the database in the background. The path comes from `--db`, then `ROMANA_DEX`, then the platform default (on Linux normally `~/.local/share/romana/dex.sqlite`). With network access allowed the database manager can obtain the official export on first use and check for updates in the background. A replacement file can be reopened between calls. Tools can be listed before the database is ready. A call during preparation or after a database failure returns an availability error.
+[cmdMCP](../cmd/romana/main.go) prepares the database in the background. The path comes from `--db`, then `ROMANA_DEX`, then the platform default (on Linux normally `~/.local/share/romana/dex-4.sqlite`, where the number is `dex.VersiuneSchema`). With network access allowed the database manager can obtain the official export on first use and check for updates in the background. A replacement file can be reopened between calls. Tools can be listed before the database is ready. A call during preparation or after a database failure returns an availability error.
 
 ### Local cauta_cuvant
 
@@ -293,7 +293,7 @@ ROMANA_FARA_RETEA=1 romana mcp --offline --db "$HOME/.local/share/romana/dex.sql
 
 [Local lookup](../dex/cauta.go) groups inflection and definition-heading candidates by lexeme ID, ranks exact forms first, and can add a heading without a linked lexeme (ID 0). Up to 20 lemmas are returned. `exista` reflects whether any lemma was found. When none was found, `sugestii` can contain up to five same-key alternatives.
 
-A local lemma may carry `id`, `forma`, `descriere`, `parte_de_vorbire`, `doom3`, `surse`, distributable `definitii`, `forme` with `eticheta`, `recomandata` and `varianta`, cross-references in `trimite_la` and a `nota`. Source names can exist without displayable text. `doom3` records lemma-level attestation in the export. It cannot certify every inflection. Follow a `nota` about a preferred cross-reference when reviewing variants.
+A local lemma may carry `id`, `forma`, `descriere`, `parte_de_vorbire`, `doom3`, `surse`, distributable `definitii`, `forme` with `eticheta`, `recomandata` and `varianta` (here, another form of the same paradigm cell; judge by `recomandata`), cross-references in `trimite_la` and a `nota`. Source names can exist without displayable text. `doom3` records lemma-level attestation in the export. It cannot certify every inflection. Follow a `nota` about a preferred cross-reference when reviewing variants.
 
 With `sensuri:true` the local implementation walks useful sense nodes and their ancestors, retaining up to 64 per lemma with `sensuri_trunchiate` on overflow. Node fields describe the tree, parent, numbering, kind, available text, sources and outgoing relations. A source belongs to the node. It need not attest every relation. A relation points to a target tree. The public `sectiuni` option belongs to a different API.
 
@@ -325,13 +325,13 @@ The server derives the client address through Echo's `X-Forwarded-For` extractor
 
 **Network boundary.** Linguistic lookups use local files. The HTTP executable separately [fetches the ChatGPT address list](../cmd/romana-public/acces.go) at startup and every six hours, including in open mode. `ACCES=chatgpt` restricts `/mcp` to listed addresses and requires the first fetch to succeed. Otherwise failed startup lookup leaves the daily exemptions empty. A failed refresh keeps the old list. `ROMANA_FARA_RETEA=1` controls local database management and does not disable these public service features. Use the in-process tests for an offline check.
 
-[Usage statistics](../cmd/romana-public/umami.go) require both `UMAMI_URL` and `UMAMI_SITE`. A bounded asynchronous queue can drop events. Events can include client information and the client IP is sent in the `True-Client-IP` header. The event builder handles initialization, tool discovery, the five linguistic calls listed below with data and quota diagnostics separately from feedback.
+[Usage statistics](../cmd/romana-public/umami.go) require both `UMAMI_URL` and `UMAMI_SITE`. A bounded asynchronous queue can drop events. Events can include client information and the client IP is sent in the `True-Client-IP` header. The event builder handles initialization, tool discovery, the six linguistic calls listed below with data and quota diagnostics separately from feedback.
 
 | Call | Tool-specific data eligible for statistics |
 |---|---|
 | `verifica_greseli` | Length and observed rule IDs |
 | `verifica_text` | Technical status, including `ok` for a valid limits-only report. Checked text and cards are excluded |
-| `analizeaza_grafia` | None. The event builder does not record this tool |
+| `analizeaza_grafia` | Technical status. The text, the requested terms and the evidence are excluded |
 | `cauta_regula` | Count, IDs and up to 100 query characters after whitespace normalization when norms are omitted or false |
 | `cauta_dex` and `cauta_cuvant` | A restricted lowercase exact matching headword or lemma. Definition-text searches are excluded from word reporting |
 

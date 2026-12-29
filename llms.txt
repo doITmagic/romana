@@ -6,6 +6,7 @@ The skill needs no network and no tool. The binary downloads the dexonline expor
 
 ## Start here
 
+- [Guide for AI agents](README.md#guide-for-ai-agents-using-the-mcp-tools): which MCP tool to call for which question, with real requests and answers, how to read each field, limits and mistakes to avoid
 - [README](README.md): what it does, install, how to check it works, test results
 - [AGENTS.md](AGENTS.md): commands, limits, and how an agent should read the dictionary's answers
 - [SKILL.md](skills/romana/SKILL.md): the skill's entry point: modes, levels, method, which reference file to read when

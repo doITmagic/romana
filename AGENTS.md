@@ -29,7 +29,7 @@ go test -race ./...
 bash tools/independenta/ruleaza.sh static   # the skill works on its own, offline
 ```
 
-Any `romana` command you run yourself: add `ROMANA_FARA_RETEA=1` (or `--offline`) and, if you need the real database, `--db ~/.local/share/romana/dex.sqlite`.
+Any `romana` command you run yourself: add `ROMANA_FARA_RETEA=1` (or `--offline`) and, if you need the real database, `--db ~/.local/share/romana/dex-4.sqlite` (`dex.NumeBaza`: the number is the schema version).
 
 ## Always
 
@@ -61,7 +61,7 @@ Any `romana` command you run yourself: add `ROMANA_FARA_RETEA=1` (or `--offline`
 
 ## Using `romana` as a tool
 
-If you are an agent that uses the dictionary rather than develops it:
+If you are an agent that uses the tools rather than develops them, read the [Guide for AI agents](README.md#guide-for-ai-agents-using-the-mcp-tools) in the README: every MCP tool, with real requests and answers and how to read them. In short, for the local dictionary:
 
 1. **What to look up:** call `cauta_cuvant` (or `romana cauta <word> --json`) for any rare word, neologism, derived word or inflected form you are not sure of, before you condemn or correct it.
 2. **How to read the answer:**

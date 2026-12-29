@@ -1,6 +1,6 @@
 # Ce știe MCP romana și ce primește agentul
 
-Textul descrie serverele din acest depozit, așa cum erau la 29 decembrie 2026. [README-ul tehnic](../mcp/README.md) descrie argumentele, câmpurile, interogările, limitele și testele. Aici urmărim informația de la sursă până la agent. Exemplele de rezultat provin din codul actual, rulat local, cu ambele indexuri. Serviciul experimental pentru modele mici este separat și are [propriul README](../v2/README.md).
+Textul descrie serverele din acest depozit, așa cum erau la 29 decembrie 2026. Ghidul de folosire pentru agenți, cu cereri și răspunsuri pentru fiecare unealtă, este în [README](../README.md#guide-for-ai-agents-using-the-mcp-tools). [README-ul tehnic](../mcp/README.md) descrie argumentele, câmpurile, interogările, limitele și testele. Aici urmărim informația de la sursă până la agent. Exemplele de rezultat provin din codul actual, rulat local, cu ambele indexuri. Serviciul experimental pentru modele mici este separat și are [propriul README](../v2/README.md).
 
 ## Inventarul funcționalităților
 
@@ -16,7 +16,7 @@ Textul descrie serverele din acest depozit, așa cum erau la 29 decembrie 2026. 
 5. Căutarea inversă a definițiilor care conțin toți termenii, în orice ordine.
 6. Identificarea lemelor posibile ale unei forme flexionare.
 7. Consultarea formelor flexionare și a funcțiilor gramaticale posibile.
-8. Identificarea variantelor și a grafiilor înregistrate exclusiv ca variante sau forme nerecomandate.
+8. Identificarea grafiilor pe care dexonline le are numai ca forme nerecomandate.
 9. Consultarea articolelor DOOM 3 cu pagina și accentul, când a putut fi extras.
 10. Căutarea în normele introductive DOOM 3, cu indicarea secțiunii.
 
@@ -95,12 +95,12 @@ Niciunul dintre aceste apeluri nu scrie în documentul utilizatorului. O copie c
 ## Traseul unei fraze prin verifica_text pe HTTP
 
 1. [verificaIntegrat](../mcp/integrat.go) acceptă cel mult 20.000 de caractere. Agentul poate marca în `atentie` până la cinci cuvinte sau expresii prezente în text, de cel mult 100 de caractere fiecare.
-2. [verifica.Text](../verifica/verifica.go) rulează întâi verificarea mecanică, apoi parcurge cuvintele din original. La sfârșit calculează intern o copie corectată. La această trecere, [StareForma](../dex/verifica_public.go) verifică existența și statutul de variantă. Rezultatele se păstrează pentru formele repetate din aceeași cerere.
+2. [verifica.Text](../verifica/verifica.go) rulează întâi verificarea mecanică, apoi parcurge cuvintele din original. La sfârșit calculează intern o copie corectată. La această trecere, [StareForma](../dex/verifica_public.go) verifică existența și dacă dexonline recomandă forma. Rezultatele se păstrează pentru formele repetate din aceeași cerere.
 3. Pentru o formă absentă se pot încerca părțile despărțite prin cratimă sau apostrof. Unele nume, sigle și abrevieri rămân neverificate. Sugestiile folosesc aceeași cheie după eliminarea cratimei și a diacriticelor recunoscute. Un cuvânt necunoscut nu devine automat greșeală.
 4. Raportul public păstrează până la 200 de observații și 50 de necunoscute, după eliminarea celor neverificate sau semnalate deja de verificatorul mecanic. Lipsa completă a diacriticelor și cel puțin trei apariții necunoscute cu sugestii pot genera o notă globală.
-5. Se încearcă fișe, în ordine, pentru țintele agentului, variantele din index și necunoscutele cu sugestii. Încap cinci fișe. O formă obișnuită, atestată, poate încheia aici traseul fără căutarea sensului. Același cuvânt nu primește câte o fișă pentru fiecare apariție.
+5. Se încearcă fișe, în ordine, pentru țintele agentului, formele nerecomandate și necunoscutele cu sugestii. Încap cinci fișe. O formă obișnuită, atestată, poate încheia aici traseul fără căutarea sensului. Același cuvânt nu primește câte o fișă pentru fiecare apariție.
 6. Pentru fiecare țintă încercată se extrag până la 90 de caractere de fiecare parte a primei apariții întregi. Se caută termenul în indexurile combinate. Fără o lemă păstrată, verificarea țintei se oprește. O expresie poate eșua aici chiar dacă toate cuvintele sale sunt în dicționar.
-7. Pentru o țintă explicită, o singură lemă cu un singur articol DOOM și o singură definiție DEX distinctă nu deschide fișa. Mai multe sensuri numerotate în aceeași definiție nu echivalează cu mai multe definiții. O formă marcată separat ca variantă sau necunoscută cu sugestii poate fi reconsiderată pe acel traseu.
+7. Pentru o țintă explicită, o singură lemă cu un singur articol DOOM și o singură definiție DEX distinctă nu deschide fișa. Mai multe sensuri numerotate în aceeași definiție nu echivalează cu mai multe definiții. O formă marcată separat ca nerecomandată sau necunoscută cu sugestii poate fi reconsiderată pe acel traseu.
 8. Abia pentru fișele admise se caută până la trei indicii semantice, un fragment din normele introductive și două reguli scurte. Normele și regulile primesc drept interogare termenul izolat. În fișă, regula are doar ID și titlu.
 
 [Algoritmul de ordonare](../dex/semantic_public.go) favorizează întâi relațiile ale căror ținte apar în vecinătate. Compară cuvintele rămase din context cu titlul și definiția fiecărui candidat. Un cuvânt distinct comun cu definiția valorează un punct, iar unul comun cu titlul valorează două. La egalitate contează ordinea căutărilor. Se pot întoarce și rezultate cu zero puncte. Scorul nu este transmis agentului.
@@ -130,7 +130,7 @@ La „reales”, RO-SEM-202 oferă criteriul relevant pentru repetare. O altă r
 
 La „bani”, problema este construcția „să mă facă uitat pe acești bani”. Un sinonim pentru substantiv nu explică rolul pronumelui sau al prepoziției.
 
-**O fișă poate apărea și la o formă corectă.** „Îmi” este marcat ca variantă în paradigma din dexonline. Un text cu „îmi” primește deci automat o fișă la `verifica_text` și un indiciu la `analizeaza_grafia`, deși forma este corectă. Agentul o lasă neschimbată.
+**Formele obișnuite nu primesc fișă.** „Mie”, „mi” și „îmi” stau în aceeași căsuță a paradigmei din dexonline și sunt toate recomandate. Un text cu „îmi” primește deci numai `limite`. Fișa automată apare doar la formele pe care dexonline nu le recomandă, de exemplu „demaraseți”, și la cuvintele necunoscute care au sugestii. Nici acolo fișa nu este o corectură.
 
 ### Cu analizeaza_grafia
 
@@ -149,8 +149,8 @@ Cele patru fraze din tabelul anterior nu primesc niciun indiciu de la această u
 
 **Descoperirea uneltelor.** Înainte de adăugarea indexurilor publice, serverul HTTP avea `verifica_greseli` și `cauta_regula`. Cu indexul DEX se adaugă `cauta_dex`. Cu ambele indexuri apar `cauta_cuvant`, `verifica_text` și `analizeaza_grafia`. Configurarea feedbackului este independentă. Instrucțiunile din `initialize` enumeră încă doar primele două unelte. Lista disponibilă trebuie verificată prin `tools/list`.
 
-**Serverul local.** `romana mcp` pornește pe stdio și folosește baza locală. Aici `cauta_cuvant` poate furniza atestarea lemei, sursele, forme recomandate și variante, trimiteri la alte leme și, cu `sensuri:true`, nodurile arborelui de sensuri. Indicatorul `doom3` privește lema. Este diferit de articolul cu pagină primit prin HTTP. O bază locală în curs de pregătire poate întoarce o eroare de disponibilitate.
+**Serverul local.** `romana mcp` pornește pe stdio și folosește baza locală. Aici `cauta_cuvant` poate furniza atestarea lemei, sursele, formele cu etichetă (după `recomandata` se vede care e de folosit), trimiteri la alte leme și, cu `sensuri:true`, nodurile arborelui de sensuri. Indicatorul `doom3` privește lema. Este diferit de articolul cu pagină primit prin HTTP. O bază locală în curs de pregătire poate întoarce o eroare de disponibilitate.
 
-**Feedback și statistici.** `trimite_feedback` scrie o evaluare prestabilită, cu un singur cuvânt-titlu DEX opțional. Nu acceptă încă numele `analizeaza_grafia`, iar apelurile acestei unelte nu apar în statistici. Statisticile sunt separate. La `verifica_text` un raport cu numai `limite` poate avea starea `ok`. La `cauta_regula`, fără solicitarea normelor DOOM, interogarea poate intra în statistici. [README-ul tehnic](../mcp/README.md) precizează câmpurile, limitele și condițiile de transmitere.
+**Feedback și statistici.** `trimite_feedback` scrie o evaluare prestabilită, cu un singur cuvânt-titlu DEX opțional. Statisticile sunt separate. La `verifica_text` și la `analizeaza_grafia` intră în statistici numai starea apelului, nu și textul. Un raport cu numai `limite` poate avea starea `ok`. La `cauta_regula`, fără solicitarea normelor DOOM, interogarea poate intra în statistici. [README-ul tehnic](../mcp/README.md) precizează câmpurile, limitele și condițiile de transmitere.
 
 **Interpretarea răspunsului.** Agentul poate citi direct `structuredContent`. Aceeași informație apare serializată în `content[0].text`. Nu este necesar să folosească ambele copii. Pentru conținutul complet al unei reguli scurte din fișă, agentul poate cere ID-ul exact. Pentru relații, poate limita `cauta_cuvant` la `["relatii"]`. Aceste apeluri suplimentare sunt alegeri ale agentului.
