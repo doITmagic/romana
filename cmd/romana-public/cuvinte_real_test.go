@@ -1,9 +1,11 @@
 package main
 
 import (
+	"encoding/json"
 	"io"
 	"log/slog"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/doITmagic/romana"
@@ -29,6 +31,35 @@ func TestIndexPublicReal(t *testing.T) {
 		t.Helper()
 		return structurat(t, rezultat(t, cerere(t, h, "POST", "/mcp", apel(nume, args))))
 	}
+	t.Run("grafie", func(t *testing.T) {
+		for _, tc := range []struct {
+			args              string
+			prezente, absente []string
+		}{
+			{`{"text":"Nu apare nici o explicație."}`, []string{"nicio", "RO-GRA-084", "nici o"}, nil},
+			{`{"text":"Bună dimineața!"}`, []string{"grup atestat", "bună-dimineața", "pagini_doom3"}, []string{"RO-GRA-082"}},
+			{`{"text":"Am luat caietul său sau cartea."}`, nil, []string{"indicii"}},
+			{`{"text":"Doi prim miniștri."}`, []string{"prim-miniștri", "prim-ministru"}, nil},
+			{`{"text":"Vine,apoi pleacă."}`, []string{"RO-TIP-068", "sectiuni_doom3"}, nil},
+			{`{"text":"A venit din nou.","atentie":["venit"]}`, []string{"venit", "functii"}, nil},
+		} {
+			r := cere(t, "analizeaza_grafia", tc.args)
+			b, err := json.Marshal(r)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, k := range tc.prezente {
+				if !strings.Contains(string(b), k) {
+					t.Errorf("lipsește %s în %s", k, b)
+				}
+			}
+			for _, k := range append(tc.absente, "propunere", "text_corectat") {
+				if strings.Contains(string(b), k) {
+					t.Errorf("neașteptat %s în %s", k, b)
+				}
+			}
+		}
+	})
 	t.Run("forma", func(t *testing.T) {
 		for _, s := range []string{"casă", "aduce", "vrea"} {
 			r := cere(t, "cauta_cuvant", `{"cuvant":"`+s+`"}`)

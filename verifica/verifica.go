@@ -14,6 +14,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"iter"
 	"sort"
 	"strings"
 	"unicode"
@@ -240,6 +241,27 @@ func esteAbreviere(text string, a, b int) bool {
 // Text verifică fiecare cuvânt al textului în dicționar și rulează linterul.
 // Pozițiile sunt în octeți, în textul primit (CRLF nu le schimbă).
 func Text(ctx context.Context, c Cautator, text string) (Raport, error) {
+	rap, err := Indicii(ctx, c, text)
+	if err == nil {
+		rap.TextCorectat = lint.Aplica(text, rap.Lint)
+	}
+	return rap, err
+}
+
+// Cuvinte enumeră intervalele în octeți din textul original, în afara codului și a adreselor.
+func Cuvinte(text string) iter.Seq2[int, int] {
+	return func(yield func(int, int) bool) {
+		ignorat := lint.Ignorat(text)
+		for _, j := range tokenizeaza(text) {
+			if !j.sarit && !ignorat(j.a) && !yield(j.a, j.b) {
+				return
+			}
+		}
+	}
+}
+
+// Indicii verifică textul fără a aplica înlocuirile linterului.
+func Indicii(ctx context.Context, c Cautator, text string) (Raport, error) {
 	if n := utf8.RuneCountInString(text); n > MaxCaractere {
 		return Raport{}, fmt.Errorf("%w: %d de caractere, maximum %d", ErrPreaMare, n, MaxCaractere)
 	}
@@ -247,8 +269,6 @@ func Text(ctx context.Context, c Cautator, text string) (Raport, error) {
 	if rap.Lint == nil {
 		rap.Lint = []lint.Observatie{} // listă goală, nu null, în JSON
 	}
-	rap.TextCorectat = lint.Aplica(text, rap.Lint)
-	ignorat := lint.Ignorat(text)
 	memo := map[string]bool{}
 	memoSug := map[string][]string{}
 	sugestii := func(forma string) ([]string, error) {
@@ -276,15 +296,15 @@ func Text(ctx context.Context, c Cautator, text string) (Raport, error) {
 		return v, nil
 	}
 
-	for n, j := range tokenizeaza(text) {
-		if j.sarit || ignorat(j.a) {
-			continue
-		}
+	n := 0
+	for a, b := range Cuvinte(text) {
+		j := jeton{a: a, b: b}
 		if n%256 == 0 {
 			if err := ctx.Err(); err != nil {
 				return Raport{}, err
 			}
 		}
+		n++
 		cuv := text[j.a:j.b]
 		ok, err := exista(cuv)
 		if err != nil {

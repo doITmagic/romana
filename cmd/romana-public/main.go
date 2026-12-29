@@ -232,9 +232,11 @@ func Server(cfg Config) *echo.Echo {
 	if cfg.Public.AreCuvinte() {
 		dexRO += "- cauta_cuvant: caută un cuvânt sau o expresie de cel mult 100 de caractere. Întoarce leme cu definiții DEX, articole individuale DOOM 3, forme flexionare și relații lexicale, după disponibilitate. Poți selecta ce primești prin \"sectiuni\" (dex, doom, forme, relatii).\n"
 		dexRO += "  La cauta_regula, \"norme_doom\": true adaugă normele introductive din DOOM 3 care se potrivesc interogării.\n"
+		dexRO += "- analizeaza_grafia: Oferă indicii de ortografie și tipografie cu poziții și surse. Agentul decide în context. Acceptă cel mult 20.000 de caractere și până la cinci termeni în câmpul „atentie”.\n"
 		dexRO += "- verifica_text: semnalează greșelile sigure, cuvintele necunoscute și cazurile discutabile sau cu variante. Poți marca până la 5 cuvinte sau expresii din text prin \"atentie\", pentru care primești o fișă când există indicii sau alternative. Textul are cel mult 20.000 de caractere.\n"
 		dexEN += "- cauta_cuvant: looks up one word or expression up to 100 characters long. Returns lemmas with DEX definitions, individual DOOM 3 entries, inflected forms and lexical relations when available. Use \"sectiuni\" to choose what to include (dex, doom, forme, relatii).\n"
 		dexEN += "  In cauta_regula, \"norme_doom\": true adds matching introductory rules from DOOM 3.\n"
+		dexEN += "- analizeaza_grafia: Returns spelling and typography evidence with positions and sources for the agent to assess in context. Accepts up to 20,000 characters and five optional terms in the atentie field.\n"
 		dexEN += "- verifica_text: flags context-independent errors, unknown words, and cases with uncertainty or variants. Use \"atentie\" to mark up to 5 words or expressions from the text. The tool returns a brief reference entry when it finds relevant evidence or alternatives. Accepts texts up to 20,000 characters.\n"
 	}
 	if cfg.Public.AreFeedback() {

@@ -161,7 +161,7 @@ func (p *Public) unelteLingvistice() []unealta {
 {"cuvant":"casă"}`,
 			InputSchema: schemaCuvant,
 			Annotations: doarCitire("Caută un cuvânt sau o expresie"),
-		}, verificaTextPublic())
+		}, verificaTextPublic(), grafiePublic())
 	}
 	return lista
 }
@@ -178,6 +178,11 @@ func (p *Public) apel(ctx context.Context, nume string, argumente json.RawMessag
 		}
 	}()
 	switch nume {
+	case "analizeaza_grafia":
+		if !p.AreCuvinte() {
+			return nil, false
+		}
+		return p.grafie(ctx, argumente), true
 	case "trimite_feedback":
 		if !p.AreFeedback() {
 			return nil, false

@@ -280,7 +280,7 @@ func TestCautaCuvantPublicHTTP(t *testing.T) {
 		if w.Code != http.StatusOK || strings.Count(w.Body.String(), caz.sectiune) != 2 {
 			t.Errorf("Accept %s: pagina nu prezintă căutarea combinată în ambele limbi", caz.accept)
 		}
-		if !strings.Contains(w.Body.String(), "verifica_text") || !strings.Contains(w.Body.String(), "norme_doom") ||
+		if !strings.Contains(w.Body.String(), "analizeaza_grafia") || !strings.Contains(w.Body.String(), "verifica_text") || !strings.Contains(w.Body.String(), "norme_doom") ||
 			!strings.Contains(w.Body.String(), "sectiuni") {
 			t.Errorf("Accept %s: pagina nu prezintă toate opțiunile noi", caz.accept)
 		}

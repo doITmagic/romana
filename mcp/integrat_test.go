@@ -11,7 +11,8 @@ import (
 	"testing"
 )
 
-func TestIntegratSelectiv(t *testing.T) {
+func publicDeTest(t *testing.T, supliment ...string) *Public {
+	t.Helper()
 	dir := t.TempDir()
 	src, pub, c := filepath.Join(dir, "src"), filepath.Join(dir, "pub"), filepath.Join(dir, "cuv")
 	ctx := t.Context()
@@ -22,6 +23,11 @@ func TestIntegratSelectiv(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := dex.ExportaCuvinte(ctx, src, c, func(emit func(dex.ArticolDOOM) error) error {
+		for _, titlu := range append([]string{"nor test", "nor-test", "cuvânt-inventat"}, supliment...) {
+			if err := emit(dex.ArticolDOOM{Titlu: titlu, Text: "Compus inventat", Pagina: 399}); err != nil {
+				return err
+			}
+		}
 		return emit(dex.ArticolDOOM{Titlu: "casă", Text: "Articol de test", Pagina: 311})
 	}); err != nil {
 		t.Fatal(err)
@@ -30,17 +36,22 @@ func TestIntegratSelectiv(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer d.Close()
+	t.Cleanup(func() { d.Close() })
 	cuv, err := dex.DeschideCuvintePublic(c)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer cuv.Close()
+	t.Cleanup(func() { cuv.Close() })
 	col, err := reguli.Incarca(romana.Referinte, romana.DirReferinte)
 	if err != nil {
 		t.Fatal(err)
 	}
-	p := NouPublicCuCuvinte(col, "test", d, cuv)
+	return NouPublicCuCuvinte(col, "test", d, cuv)
+}
+
+func TestIntegratSelectiv(t *testing.T) {
+	ctx := t.Context()
+	p := publicDeTest(t)
 	for _, tc := range []struct {
 		cerere          string
 		eroare          bool
