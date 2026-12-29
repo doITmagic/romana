@@ -14,6 +14,7 @@ Instructions for AI coding agents. People should start with [README.md](README.m
   - `reguli/`: the skill's rules, embedded in the binary (`reguli.go` at the root), searched by ID or words.
 - `action.yml`: the GitHub Action (`uses: doITmagic/romana@v0`): installs the binary from Releases and runs `romana verifica --sigure --github`; no dictionary, no network beyond GitHub.
 - `cmd/romana-public/` serves https://mcp.doitmagic.ro/mcp and its landing page. Keep existing clients compatible. All linguistic queries must run offline against embedded rules and optional read-only indexes. Never expose source files or whole databases. Keep usage statistics and ChatGPT address updates independent. `deploy/mcp/` runs it in Docker behind nginx-proxy.
+- `v2/`: an experimental MCP service for small models with a single tool, `verifica_text`. It is a separate Go module, so the commands below do not cover it: run `gofmt -l . && go vet ./... && go test ./...` inside `v2/` too.
 - `evals/`: public test cases; `tools/`: validator, guard, test runner, independence test.
 
 ## Commands

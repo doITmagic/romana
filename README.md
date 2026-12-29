@@ -87,6 +87,8 @@ No binary and no network.
 
 ### Public MCP server
 
+See the [MCP implementation reference](mcp/README.md) for all tool schemas, data sources and limits, or read the [Romanian walkthrough](docs/mcp.md) for examples of what the agent receives.
+
 `https://mcp.doitmagic.ro/mcp` (Streamable HTTP) is free and open to any AI assistant. Two tools need no dictionary.
 
 The optional `trimite_feedback` tool records an agent’s assessment using preset options only. It writes the UTC time, tool name, option and optional verified DEX headword to a private JSONL file. To enable it, mount a private writable directory for the container user via `ROMANA_FEEDBACK_DIR` and `deploy/mcp/docker-compose.feedback.yml`. The server accepts up to ten ratings per IP per UTC day per running instance. Archive the file before it reaches 10 MiB to keep accepting new ratings.
@@ -101,6 +103,8 @@ Servers configured with a [filtered dictionary](#building-the-filtered-dictionar
 With the additional word index, use `cauta_cuvant` with `{"cuvant":"case","sectiuni":["doom","forme"]}` for spelling and inflections. Omit `sectiuni` to include DEX definitions and lexical relations. Use `norme_doom: true` in `cauta_regula` for introductory DOOM 3 excerpts.
 
 Use `verifica_text` for a selective report on up to 20,000 characters. Supply up to five terms from the text in `atentie` to investigate possible ambiguities. Only `observatii` are mechanical corrections. Unknown words and variants need review. Contextual hints use local lexical relations and full-text ranking around the first occurrence. An empty report cannot establish correctness.
+
+Use `analizeaza_grafia` for spelling and typography evidence on up to 20,000 characters, for example `{"text":"Nu apare nici o explicație."}`. It reports spaced, joined and hyphenated spellings found in the indexes, missing spaces after punctuation, unpaired or mixed quotation marks, and words absent from the indexes. Each item has its position, sources and, when one applies, the rule. It never returns a corrected text: the agent decides in context. `atentie` takes up to five terms to look up. The tool is available where both the dictionary and the word index are configured.
 
 **ChatGPT:** install [`romana-plugin.zip`](https://github.com/doITmagic/romana/releases/latest/download/romana-plugin.zip) as above; the archive already includes the server.
 
@@ -144,6 +148,10 @@ The agent can then check the Romanian texts it writes in pull requests. For a ch
 **Privacy:** checked texts stay in memory only while the answer is computed and are never stored. Usage statistics record the tool, the client app, the country, `cauta_regula` queries and the IDs of the rules found, not the texts; see [PRIVACY.md](PRIVACY.md) and [TERMS.md](TERMS.md).
 
 **Run your own:** the code is `cmd/romana-public` (Go, Echo v5), and `deploy/mcp/` runs it in Docker behind nginx-proxy: `docker compose -f deploy/mcp/docker-compose.yml up -d --build`.
+
+### Version 2 (experimental)
+
+[`v2/`](v2/README.md) is a separate MCP service for small models, with its own Go module. It has a single tool, `verifica_text`, which runs every analysis in one call: unknown words, spellings and forms that differ from DOOM 3, and agreement between neighbouring words („o medic” → „un medic”). With `corecteaza: true` it also returns the text with the certain fixes applied. You build its database locally. It is not part of the released binaries or of the public server at `mcp.doitmagic.ro`. Its [README](v2/README.md) (in Romanian) covers setup, limits and tests.
 
 ### MCP server only
 
@@ -525,7 +533,7 @@ go run ./tools/evals/cmd --motor amandoua --ambele --raport evals/RAPORT.md     
 go run ./tools/evals/cmd --motor amandoua --ambele --mcp --repetari 2 --raport evals/RAPORT-MCP.md   # four arms
 ```
 
-The binary itself has its own tests (`go test -race ./...`), including runs against the real database when it is present, and it was reviewed in six rounds before 0.2.0, each finding checked by a second reviewer that tried to refute it.
+The binary itself has its own tests (`go test -race ./...`; run them again inside `v2/`, which is a separate module), including runs against the real database when it is present, and it was reviewed in six rounds before 0.2.0, each finding checked by a second reviewer that tried to refute it.
 
 ---
 
@@ -566,6 +574,7 @@ go run ./tools/validare/cmd skills/romana   # strict format check of the skill
 go run ./tools/paza/cmd .                   # blocks files that must not enter the repository
 go test -race ./...                         # with the real database, if present, the dex tests also run on it
 bash tools/independenta/ruleaza.sh static   # the skill works on its own, offline
+(cd v2 && go test ./...)                    # version 2 is a separate module; some tests need its database
 ```
 
 The pre-commit hook in `.githooks/` runs the guard and the validator. [CONTRIBUTING.md](CONTRIBUTING.md) has the rules on sources and examples; [AGENTS.md](AGENTS.md) has the commands and limits for coding agents.

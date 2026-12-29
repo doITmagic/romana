@@ -20,7 +20,7 @@ The skill is a set of instructions and reference files that the AI assistant rea
 
 ## The public MCP server (`mcp.doitmagic.ro`)
 
-The language tools receive text for review (`verifica_greseli` or `verifica_text`), dictionary terms (`cauta_cuvant` or `cauta_dex`), or rule queries (`cauta_regula`). The server handles checked texts as follows.
+The language tools receive text for review (`verifica_greseli`, `verifica_text` or `analizeaza_grafia`), dictionary terms (`cauta_cuvant` or `cauta_dex`), or rule queries (`cauta_regula`). The server handles checked texts as follows.
 
 - **processes them in memory** to compute the answer and keeps nothing: no copy of the text, no database, no log of requests;
 - **does not use the texts** for anything else, such as training or profiling; only the counts described below are kept;
