@@ -31,7 +31,7 @@ func TestFeedbackPublicSchema(t *testing.T) {
 		t.Fatalf("schema cuvântului opțional: %+v", u.InputSchema)
 	}
 	for camp, valori := range map[string][]string{
-		"unealta": {"verifica_greseli", "cauta_regula", "cauta_dex", "cauta_cuvant", "verifica_text", "server"},
+		"unealta": {"verifica_greseli", "cauta_regula", "cauta_dex", "cauta_cuvant", "verifica_text", "analizeaza_grafia", "server"},
 		"parere":  {"util", "neclar", "prea_lung", "incomplet", "eroare", "vreau_exemple", "vreau_surse", "vreau_variante", "vreau_context"},
 	} {
 		c, ok := properties[camp].(map[string]any)

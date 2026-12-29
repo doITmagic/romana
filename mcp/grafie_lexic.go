@@ -27,9 +27,9 @@ func (g *analizaGrafie) lexic(ctx context.Context, p *Public) error {
 		}
 		g.adauga(1, intervalGrafie{o.Inceput, o.Sfarsit}, indiciuGrafie{Tip: tip, Regula: o.Regula, Nota: o.Nota})
 	}
-	variante := map[string]bool{}
-	for _, s := range a.variante {
-		variante[dex.Normalizeaza(s)] = true
+	nerecomandate := map[string]bool{}
+	for _, s := range a.nerecomandate {
+		nerecomandate[dex.Normalizeaza(s)] = true
 	}
 	prima := map[string]intervalGrafie{}
 	numar := map[string]int{}
@@ -49,8 +49,8 @@ func (g *analizaGrafie) lexic(ctx context.Context, p *Public) error {
 	}
 	for _, s := range ordine {
 		z := prima[s]
-		if variante[s] {
-			g.adauga(2, z, indiciuGrafie{Tip: "variantă sau formă nerecomandată în paradigmă", cauta: s})
+		if nerecomandate[s] {
+			g.adauga(2, z, indiciuGrafie{Tip: "variantă nerecomandată în dexonline", cauta: s})
 		}
 	}
 	for _, n := range r.Necunoscute {

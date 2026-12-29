@@ -179,7 +179,7 @@ func TestCaleImplicita(t *testing.T) {
 	}
 	t.Setenv("ROMANA_DEX", "")
 	t.Setenv("HOME", "/h")
-	if CaleImplicita() != "/h/.local/share/romana/dex.sqlite" {
+	if CaleImplicita() != "/h/.local/share/romana/dex-4.sqlite" {
 		t.Fatal(CaleImplicita())
 	}
 }
@@ -202,7 +202,7 @@ func TestActualizare304(t *testing.T) {
 	if s.cereri.Load() != 1 {
 		t.Fatalf("cereri: %d", s.cereri.Load())
 	}
-	st := citesteStare(o.DirCache)
+	st := citesteStare(o)
 	if !st.Verificat.Equal(t1) {
 		t.Fatalf("data verificării: %v, vrut %v", st.Verificat, t1)
 	}
@@ -271,7 +271,7 @@ func TestActualizare200(t *testing.T) {
 		t.Fatalf("schimbat=%v err=%v", schimbat, err)
 	}
 	arataBaza(t, o.CaleBaza)
-	if st := citesteStare(o.DirCache); st.ETag != `"v2"` {
+	if st := citesteStare(o); st.ETag != `"v2"` {
 		t.Fatalf("etag: %q", st.ETag)
 	}
 }
@@ -422,7 +422,7 @@ func TestEroareHTTP(t *testing.T) {
 		t.Fatal("500 trebuie să dea eroare")
 	}
 	for _, f := range fisiere(t, o.DirCache) {
-		if b := filepath.Base(f); b != "stare.json" && b != numeBlocare {
+		if b := filepath.Base(f); b != numeBlocare {
 			t.Fatalf("a rămas în cache: %s", f)
 		}
 	}
@@ -456,7 +456,7 @@ func TestPauzaDupaEroare(t *testing.T) {
 func TestAsiguraBazaReala(t *testing.T) {
 	cale := os.Getenv("ROMANA_DEX_TEST")
 	if cale == "" {
-		cale = filepath.Join(acasa(), ".local", "share", "romana", "dex.sqlite")
+		cale = filepath.Join(acasa(), ".local", "share", "romana", dex.NumeBaza())
 		d, err := dex.Deschide(cale)
 		if errors.Is(err, os.ErrNotExist) || errors.Is(err, dex.ErrSchemaVeche) {
 			t.Skip("baza instalată lipsește sau are o schemă veche")
@@ -701,7 +701,7 @@ func TestStareDupaEsecMutareCache(t *testing.T) {
 		t.Fatalf("așteptam (true, eroare), am primit (%v, %v)", schimbat, err)
 	}
 	arataBaza(t, o.CaleBaza)
-	st := citesteStare(o.DirCache)
+	st := citesteStare(o)
 	if st.ETag != `"v1"` || st.Verificat.IsZero() {
 		t.Fatalf("starea nu s-a scris: %+v", st)
 	}
@@ -710,7 +710,7 @@ func TestStareDupaEsecMutareCache(t *testing.T) {
 	}
 }
 
-// importaManual pune baza la loc cu dex.Importa, fără stare.json (ca
+// importaManual pune baza la loc cu dex.Importa, fără starea salvată (ca
 // „romana import <fișier>”), și îi dă data mtime.
 func importaManual(t *testing.T, o Optiuni, mtime time.Time) {
 	t.Helper()
@@ -725,7 +725,7 @@ func importaManual(t *testing.T, o Optiuni, mtime time.Time) {
 	}
 }
 
-// O bază importată din fișier, fără stare.json, nu se descarcă din nou la
+// O bază importată din fișier, fără starea salvată, nu se descarcă din nou la
 // fiecare pornire: data fișierului ține locul ultimei verificări, iar cererea
 // săptămânală e condiționată de ea.
 func TestBazaImportataFaraStare(t *testing.T) {
@@ -768,7 +768,7 @@ func TestBazaImportataVeche(t *testing.T) {
 	if err != nil || !ch {
 		t.Fatalf("export mai nou: schimbat=%v err=%v", ch, err)
 	}
-	if st := citesteStare(o.DirCache); st.ETag != `"v1"` {
+	if st := citesteStare(o); st.ETag != `"v1"` {
 		t.Fatalf("starea după descărcare: %+v", st)
 	}
 }
@@ -780,7 +780,7 @@ func TestIncercareIntrerupta(t *testing.T) {
 	o := optiuni(t, s)
 	t0 := ultimaModificare.Add(30 * 24 * time.Hour)
 	importaManual(t, o, ultimaModificare.Add(-30*24*time.Hour))
-	if err := scrieStare(o.DirCache, stare{Incercat: t0}); err != nil {
+	if err := scrieStare(o, stare{Incercat: t0}); err != nil {
 		t.Fatal(err)
 	}
 	now := t0.Add(10 * time.Minute)
@@ -862,24 +862,45 @@ func TestTemporareVechiSterse(t *testing.T) {
 	}
 }
 
+// Două versiuni de romana, cu scheme diferite, pot folosi același cache.
+// Starea uneia (ETag, ultima verificare) nu are voie să fie citită sau
+// ștearsă de cealaltă.
+func TestStareaTineDeBaza(t *testing.T) {
+	d := t.TempDir()
+	a := Optiuni{CaleBaza: filepath.Join(d, "a", "dex.sqlite"), DirCache: filepath.Join(d, "cache")}
+	b := Optiuni{CaleBaza: filepath.Join(d, "b", "dex.sqlite"), DirCache: a.DirCache}
+	if err := scrieStare(a, stare{ETag: `"a"`}); err != nil {
+		t.Fatal(err)
+	}
+	if st := citesteStare(b); st.ETag != "" {
+		t.Errorf("baza b citește starea bazei a: %+v", st)
+	}
+	if err := UitaStarea(b); err != nil {
+		t.Fatal(err)
+	}
+	if st := citesteStare(a); st.ETag != `"a"` {
+		t.Errorf("starea bazei a s-a pierdut: %+v", st)
+	}
+}
+
 func TestUitaStarea(t *testing.T) {
 	s := nouServer(t)
 	o := optiuni(t, s)
 	if err := UitaStarea(o); err != nil {
 		t.Fatalf("fără stare: %v", err)
 	}
-	if err := scrieStare(o.DirCache, stare{ETag: `"vechi"`}); err != nil {
+	if err := scrieStare(o, stare{ETag: `"vechi"`}); err != nil {
 		t.Fatal(err)
 	}
 	if err := UitaStarea(o); err != nil {
 		t.Fatal(err)
 	}
-	if st := citesteStare(o.DirCache); st.ETag != "" {
+	if st := citesteStare(o); st.ETag != "" {
 		t.Fatalf("starea a rămas: %+v", st)
 	}
 }
 
-// O dată din viitor (ceas decalat, stare.json scrisă pe altă mașină) nu ține
+// O dată din viitor (ceas decalat, stare scrisă pe altă mașină) nu ține
 // pauza la nesfârșit: se ignoră.
 func TestDateDinViitorNuTinPauza(t *testing.T) {
 	t0 := time.Date(2026, 10, 1, 12, 0, 0, 0, time.UTC)
@@ -910,7 +931,7 @@ func TestRaspuns304StergeIncercat(t *testing.T) {
 	if _, err := Actualizeaza(context.Background(), o, false); err != nil {
 		t.Fatal(err)
 	}
-	if st := citesteStare(o.DirCache); !st.Incercat.IsZero() {
+	if st := citesteStare(o); !st.Incercat.IsZero() {
 		t.Fatalf("după 304, incercat = %v", st.Incercat)
 	}
 }

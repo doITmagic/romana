@@ -197,14 +197,12 @@ func evenimentDin(cerere, raspuns []byte, userAgent, ip string) (eveniment, bool
 					Observatii []struct {
 						Regula string `json:"regula"`
 					} `json:"observatii"`
-					Reguli []struct {
-						ID string `json:"id"`
-					} `json:"reguli"`
+					Reguli json.RawMessage `json:"reguli"` // listă la cauta_regula, obiect la analizeaza_grafia
 				} `json:"structuredContent"`
 			} `json:"result"`
 		}
 		switch m.Params.Name {
-		case "cauta_dex", "cauta_cuvant", "cauta_regula", "verifica_text", "verifica_greseli":
+		case "cauta_dex", "cauta_cuvant", "cauta_regula", "verifica_text", "analizeaza_grafia", "verifica_greseli":
 			e.Nume = m.Params.Name
 		default:
 			return eveniment{}, false
@@ -242,7 +240,13 @@ func evenimentDin(cerere, raspuns []byte, userAgent, ip string) (eveniment, bool
 			if e.Rezultate == 0 && len(r.Result.Structured.Norme) == 0 {
 				e.Stare = "fara_rezultate"
 			}
-			for _, x := range r.Result.Structured.Reguli {
+			var reguli []struct {
+				ID string `json:"id"`
+			}
+			if len(r.Result.Structured.Reguli) > 0 && json.Unmarshal(r.Result.Structured.Reguli, &reguli) != nil {
+				e.Stare = "eroare"
+			}
+			for _, x := range reguli {
 				ids = append(ids, x.ID)
 			}
 		case "cauta_cuvant", "cauta_dex":

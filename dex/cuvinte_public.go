@@ -33,7 +33,7 @@ type LemaPublica struct {
 type FormaPublica struct {
 	Text     string `json:"text"`
 	Functie  string `json:"functie"`
-	Varianta bool   `json:"varianta,omitempty"`
+	Varianta bool   `json:"varianta,omitempty"` // formă nerecomandată în dexonline
 }
 
 type LegaturaPublica struct {
@@ -144,7 +144,7 @@ func (d *CuvintePublic) Cauta(ctx context.Context, dict *DictionarPublic, cuvant
 		}
 		var mai bool
 		if vrea("forme") {
-			l.Forme, mai, err = citesteLista(ctx, d.db, 32, `SELECT DISTINCT f.norm,coalesce(i.nume,''),f.varianta<>0 FROM lema l
+			l.Forme, mai, err = citesteLista(ctx, d.db, 32, `SELECT DISTINCT f.norm,coalesce(i.nume,''),f.recomandata=0 FROM lema l
  JOIN forma f ON f.lema=l.id LEFT JOIN functie i ON i.id=f.functie WHERE l.forma=?
  ORDER BY (f.norm=?) DESC,f.functie,f.norm LIMIT ?`, []any{t, norm}, func(v *FormaPublica) []any { return []any{&v.Text, &v.Functie, &v.Varianta} })
 			if err != nil {

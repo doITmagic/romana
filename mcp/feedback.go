@@ -10,7 +10,7 @@ import (
 	"github.com/doITmagic/romana/dex"
 )
 
-var tinteFeedback = []string{"verifica_greseli", "cauta_regula", "cauta_dex", "cauta_cuvant", "verifica_text", "server"}
+var tinteFeedback = []string{"verifica_greseli", "cauta_regula", "cauta_dex", "cauta_cuvant", "verifica_text", "analizeaza_grafia", "server"}
 var pareriFeedback = []string{"util", "neclar", "prea_lung", "incomplet", "eroare", "vreau_exemple", "vreau_surse", "vreau_variante", "vreau_context"}
 
 const tiparCuvantFeedback = "^[a-zăâîșț]{1,50}$"

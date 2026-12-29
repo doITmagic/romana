@@ -37,6 +37,7 @@ To measure language tool use and improve the rules, we record discovery events a
 - the tool name (or `initialize`, or `tools/list`), the name of the client app (for example `openai-mcp` or `Cursor`, without version or system) and whether that name looks like an automated directory checker (`robot`) or not (`client`);
 - for `cauta_regula`, the query (at most 100 characters, omitted for DOOM requests), how many rules matched and the IDs of the rules returned.
 - for `verifica_greseli`: the length of the text and the IDs of the rules it triggered (for example `RO-TIP-027`), never the text itself;
+- for `verifica_text` and `analizeaza_grafia`: only whether the call succeeded, never the text or the terms you asked about;
 - the country, region and city that Umami derives from the IP address. The address itself is not stored: Umami uses it only for that and for an anonymous, salted session hash that changes over time.
 
 Do not put personal data in a `cauta_regula` query: unlike checked texts, queries are recorded. The records are kept for as long as they are useful for improving romana, and you can ask for their deletion through the contact below.
@@ -46,7 +47,7 @@ Do not put personal data in a `cauta_regula` query: unlike checked texts, querie
 The binary gives the assistant the dictionary tools and, in Claude Code, the hook that checks the files the agent writes. Everything it does runs on your computer.
 
 - **Its one network request is to dexonline.ro.** It downloads the official dexonline export (`https://dexonline.ro/static/download/dex-database.sql.gz`, GPL v2+) when the local database is missing, and checks for a newer export at most once a week. The request is a plain download with the User-Agent `romana/<version> (+https://github.com/doITmagic/romana)`. It carries no text and no identifier of yours; like any download, dexonline.ro sees your IP address. `--offline` or `ROMANA_FARA_RETEA=1` turns it off.
-- **Local files.** The database goes to `~/.local/share/romana/dex.sqlite` (or the path in `$ROMANA_DEX`). The downloaded export and the update state go to `~/.cache/romana/`. They stay there until you delete them.
+- **Local files.** The database goes to `~/.local/share/romana/dex-4.sqlite` (or the path in `$ROMANA_DEX`; the number is the version of its format), with the update state next to it. The downloaded export and the update log go to `~/.cache/romana/`. They stay there until you delete them.
 - **Nothing leaves your computer.** The MCP tools (`cauta_cuvant`, `verifica_text`) and the hook only read: the words or the text the assistant passes them, and the file the agent has just written. They answer the assistant locally and send nothing anywhere.
 - **The install script.** `install.sh` downloads the binary from this repository's GitHub Releases and checks it against `SHA256SUMS`. GitHub's privacy policy applies to that download.
 

@@ -4,13 +4,15 @@ import (
 	"context"
 )
 
-// StareForma deosebește o grafie necunoscută de una atestată exclusiv ca
-// variantă în paradigma dexonline. O variantă nu este automat o greșeală.
-func (d *CuvintePublic) StareForma(ctx context.Context, s string) (exista, varianta bool, err error) {
+// StareForma deosebește o grafie necunoscută de una pe care dexonline o are
+// doar ca nerecomandată. O formă nerecomandată nu este automat o greșeală.
+// Coloana „varianta” nu contează aici: e numărul de ordine al formei în
+// căsuța paradigmei, de exemplu „mie”, „mi”, „îmi”.
+func (d *CuvintePublic) StareForma(ctx context.Context, s string) (exista, nerecomandata bool, err error) {
 	norm := Normalizeaza(s)
 	var v int
 	err = d.db.QueryRowContext(ctx, `SELECT coalesce(
- (SELECT min(varianta<>0 OR recomandata=0) FROM forma WHERE cheie=? AND norm=?),
+ (SELECT min(recomandata=0) FROM forma WHERE cheie=? AND norm=?),
  (SELECT 0 FROM articol WHERE norm=? LIMIT 1),-1)`, Cheie(norm), norm, norm).Scan(&v)
 	return v >= 0, v == 1, err
 }

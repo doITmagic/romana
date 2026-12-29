@@ -23,6 +23,11 @@ import (
 // sau cu altă versiune e refuzată de Deschide.
 const VersiuneSchema = 4
 
+// NumeBaza e numele fișierului bazei locale. Conține versiunea schemei: două
+// programe făcute cu versiuni diferite de romana pot sta pe același calculator
+// fără să-și refacă unul altuia baza.
+func NumeBaza() string { return fmt.Sprintf("dex-%d.sqlite", VersiuneSchema) }
+
 // ErrSchemaVeche: baza a fost făcută de o versiune mai veche (de exemplu cea
 // din dinlume) și trebuie importată din nou.
 var ErrSchemaVeche = errors.New("dex: baza e făcută cu o versiune veche; rulează din nou „romana import”")

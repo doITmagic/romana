@@ -27,7 +27,7 @@ const URLExport = "https://dexonline.ro/static/download/dex-database.sql.gz"
 
 const (
 	numeExport      = "dex-database.sql.gz"
-	numeStare       = "stare.json"
+	sufixStare      = ".stare.json"
 	numeBlocare     = "descarcare.lock"
 	numeJurnal      = "actualizare.log"
 	intervalVerif   = 7 * 24 * time.Hour // cât timp nu mai întrebăm serverul
@@ -42,7 +42,7 @@ var ErrOffline = errors.New("baza: rețeaua e oprită (--offline sau ROMANA_FARA
 // prin CuImplicite.
 type Optiuni struct {
 	CaleBaza string // fișierul SQLite
-	DirCache string // exportul descărcat și stare.json
+	DirCache string // exportul descărcat, blocarea și jurnalul
 	URL      string
 	Versiune string // pentru User-Agent
 	Offline  bool
@@ -81,12 +81,13 @@ func (o Optiuni) CuImplicite() Optiuni {
 	return o
 }
 
-// CaleImplicita: $ROMANA_DEX, altfel ~/.local/share/romana/dex.sqlite.
+// CaleImplicita: $ROMANA_DEX, altfel ~/.local/share/romana/ și dex.NumeBaza,
+// de exemplu dex-4.sqlite.
 func CaleImplicita() string {
 	if c := os.Getenv("ROMANA_DEX"); c != "" {
 		return c
 	}
-	return filepath.Join(acasa(), ".local", "share", "romana", "dex.sqlite")
+	return filepath.Join(acasa(), ".local", "share", "romana", dex.NumeBaza())
 }
 
 func dirCacheImplicit() string { return filepath.Join(acasa(), ".cache", "romana") }
@@ -104,7 +105,11 @@ func acasa() string {
 	return filepath.Join(os.TempDir(), fmt.Sprintf("romana-acasa-%d", os.Getuid()))
 }
 
-// stare e conținutul lui stare.json.
+// caleStare: starea stă lângă bază, nu în cache. ETag-ul și data verificării
+// descriu o anumită bază, iar cache-ul poate fi folosit de mai multe.
+func caleStare(o Optiuni) string { return o.CaleBaza + sufixStare }
+
+// stare e conținutul fișierului dat de caleStare.
 type stare struct {
 	Verificat time.Time `json:"verificat"`
 	ETag      string    `json:"etag,omitempty"`
@@ -115,8 +120,8 @@ type stare struct {
 	Incercat time.Time `json:"incercat"`
 }
 
-func citesteStare(dirCache string) (s stare) {
-	b, err := os.ReadFile(filepath.Join(dirCache, numeStare))
+func citesteStare(o Optiuni) (s stare) {
+	b, err := os.ReadFile(caleStare(o))
 	if err != nil {
 		return stare{}
 	}
@@ -127,15 +132,16 @@ func citesteStare(dirCache string) (s stare) {
 }
 
 // scrieStare scrie atomic (temporar + redenumire).
-func scrieStare(dirCache string, s stare) error {
-	if err := os.MkdirAll(dirCache, 0o755); err != nil {
+func scrieStare(o Optiuni, s stare) error {
+	cale := caleStare(o)
+	if err := os.MkdirAll(filepath.Dir(cale), 0o755); err != nil {
 		return err
 	}
 	b, err := json.MarshalIndent(s, "", "  ")
 	if err != nil {
 		return err
 	}
-	f, err := os.CreateTemp(dirCache, numeStare+".tmp*")
+	f, err := os.CreateTemp(filepath.Dir(cale), filepath.Base(cale)+".tmp*")
 	if err != nil {
 		return err
 	}
@@ -144,7 +150,7 @@ func scrieStare(dirCache string, s stare) error {
 		err = cerr
 	}
 	if err == nil {
-		err = os.Rename(f.Name(), filepath.Join(dirCache, numeStare))
+		err = os.Rename(f.Name(), cale)
 	}
 	if err != nil {
 		os.Remove(f.Name())
@@ -208,12 +214,12 @@ func blocheaza(ctx context.Context, o Optiuni) (func(), error) {
 	}
 }
 
-// UitaStarea șterge stare.json: după un import din fișier, ETag-ul și data
+// UitaStarea șterge starea bazei: după un import din fișier, ETag-ul și data
 // exportului vechi nu mai descriu baza. Data fișierului bazei ține locul
 // ultimei verificări.
 func UitaStarea(o Optiuni) error {
 	o = o.CuImplicite()
-	err := os.Remove(filepath.Join(o.DirCache, numeStare))
+	err := os.Remove(caleStare(o))
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
@@ -271,7 +277,7 @@ func DeVerificat(o Optiuni) bool {
 	if ok, err := bazaBuna(o); err != nil || !ok {
 		return false
 	}
-	if inPauza(o, citesteStare(o.DirCache), true) {
+	if inPauza(o, citesteStare(o), true) {
 		return false
 	}
 	// încearcă blocarea fără așteptare și o eliberează pe loc
@@ -346,7 +352,7 @@ func asigura(ctx context.Context, o Optiuni, cuPauza bool) (string, error) {
 	if ok, err := bazaBuna(o); err == nil && ok {
 		return o.CaleBaza, nil
 	}
-	if st := citesteStare(o.DirCache); cuPauza && inPauza(o, st, false) {
+	if st := citesteStare(o); cuPauza && inPauza(o, st, false) {
 		return "", errPauza(o, st)
 	}
 	if _, err := aduce(ctx, o, "", ""); err != nil {
@@ -382,7 +388,7 @@ func Actualizeaza(ctx context.Context, o Optiuni, fortat bool) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	if !fortat && inPauza(o, citesteStare(o.DirCache), ok) {
+	if !fortat && inPauza(o, citesteStare(o), ok) {
 		return false, nil
 	}
 	release, err := blocheaza(ctx, o)
@@ -395,13 +401,13 @@ func Actualizeaza(ctx context.Context, o Optiuni, fortat bool) (bool, error) {
 		if ok, err = bazaBuna(o); err != nil {
 			return false, err
 		}
-		if inPauza(o, citesteStare(o.DirCache), ok) {
+		if inPauza(o, citesteStare(o), ok) {
 			return false, nil
 		}
 	}
 	var etag, modificat string
 	if ok { // cerere condiționată doar dacă avem o bază bună de păstrat
-		st := citesteStare(o.DirCache)
+		st := citesteStare(o)
 		etag, modificat = st.ETag, st.Modificat
 		// bază importată din fișier, fără stare: data ei ține locul datei exportului
 		if etag == "" && modificat == "" {
@@ -421,9 +427,9 @@ func Actualizeaza(ctx context.Context, o Optiuni, fortat bool) (bool, error) {
 func aduce(ctx context.Context, o Optiuni, etag, modificat string) (schimbat bool, err error) {
 	defer func() {
 		if err != nil && !schimbat && ctx.Err() == nil { // baza schimbată = e bună
-			st := citesteStare(o.DirCache)
+			st := citesteStare(o)
 			st.Eroare = o.Acum()
-			scrieStare(o.DirCache, st) // cea mai bună încercare
+			scrieStare(o, st) // cea mai bună încercare
 		}
 	}()
 	if err = os.MkdirAll(o.DirCache, 0o755); err != nil {
@@ -433,9 +439,9 @@ func aduce(ctx context.Context, o Optiuni, etag, modificat string) (schimbat boo
 		return false, err
 	}
 	stergeTemporareVechi(o)
-	inainte := citesteStare(o.DirCache)
+	inainte := citesteStare(o)
 	inainte.Incercat = o.Acum()
-	if err = scrieStare(o.DirCache, inainte); err != nil {
+	if err = scrieStare(o, inainte); err != nil {
 		return false, err
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, o.URL, nil)
@@ -457,9 +463,9 @@ func aduce(ctx context.Context, o Optiuni, etag, modificat string) (schimbat boo
 
 	switch resp.StatusCode {
 	case http.StatusNotModified:
-		st := citesteStare(o.DirCache)
+		st := citesteStare(o)
 		st.Verificat, st.Eroare, st.Incercat = o.Acum(), time.Time{}, time.Time{}
-		return false, scrieStare(o.DirCache, st)
+		return false, scrieStare(o, st)
 	case http.StatusOK:
 	default:
 		return false, fmt.Errorf("baza: serverul a răspuns %s", resp.Status)
@@ -493,7 +499,7 @@ func aduce(ctx context.Context, o Optiuni, etag, modificat string) (schimbat boo
 	// eșuează, ca următoarea verificare să fie condiționată, nu o descărcare nouă
 	errMutare := os.Rename(tmp.Name(), filepath.Join(o.DirCache, numeExport))
 	st := stare{Verificat: o.Acum(), ETag: resp.Header.Get("ETag"), Modificat: resp.Header.Get("Last-Modified")}
-	if errStare := scrieStare(o.DirCache, st); errMutare == nil {
+	if errStare := scrieStare(o, st); errMutare == nil {
 		return true, errStare
 	}
 	return true, errMutare

@@ -81,7 +81,7 @@ Folosire:
   romana --version
 
 Opțiuni comune:
-  --db <cale>   fișierul bazei (altfel $ROMANA_DEX, apoi ~/.local/share/romana/dex.sqlite)
+  --db <cale>   fișierul bazei (altfel $ROMANA_DEX, apoi ~/.local/share/romana/dex-4.sqlite)
   --offline     nicio cerere în rețea (la fel ca ROMANA_FARA_RETEA=1)
 
 La prima folosire baza se descarcă singură din exportul oficial dexonline.

@@ -11,7 +11,7 @@ import (
 
 // TestBazaReala rulează pe baza importată din exportul real (schema 4). Se
 // sare dacă baza lipsește sau e veche. Calea: $ROMANA_DEX_TEST sau
-// ~/.local/share/romana/dex.sqlite.
+// ~/.local/share/romana/, cu numele dat de NumeBaza.
 func TestBazaReala(t *testing.T) {
 	d := deschideBazaReala(t)
 	ctx := context.Background()
@@ -35,7 +35,7 @@ func deschideBazaReala(t *testing.T) *Dictionar {
 		if err != nil {
 			t.Skip("nu știu directorul home")
 		}
-		cale = filepath.Join(acasa, ".local", "share", "romana", "dex.sqlite")
+		cale = filepath.Join(acasa, ".local", "share", "romana", NumeBaza())
 	}
 	if _, err := os.Stat(cale); err != nil {
 		t.Skipf("baza reală lipsește (%s): rulează „romana import”", cale)

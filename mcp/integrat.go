@@ -22,13 +22,13 @@ func verificaTextPublic() unealta {
 
 type analizaForme struct {
 	*dex.CuvintePublic
-	variante []string
+	nerecomandate []string
 }
 
 func (a *analizaForme) Exista(ctx context.Context, s string) (bool, error) {
-	ok, varianta, err := a.StareForma(ctx, s)
-	if err == nil && varianta {
-		a.variante = append(a.variante, s)
+	ok, nerecomandata, err := a.StareForma(ctx, s)
+	if err == nil && nerecomandata {
+		a.nerecomandate = append(a.nerecomandate, s)
 	}
 	return ok, err
 }
@@ -126,8 +126,8 @@ func (p *Public) verificaIntegrat(ctx context.Context, args json.RawMessage) map
 			return rezultatEroare("Verificarea termenului a eșuat.")
 		}
 	}
-	for _, s := range analiza.variante {
-		if err := adauga(s, "variantă în paradigma dexonline"); err != nil {
+	for _, s := range analiza.nerecomandate {
+		if err := adauga(s, "variantă nerecomandată în dexonline"); err != nil {
 			return rezultatEroare("Verificarea variantelor a eșuat.")
 		}
 	}

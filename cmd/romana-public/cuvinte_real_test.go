@@ -39,6 +39,7 @@ func TestIndexPublicReal(t *testing.T) {
 			{`{"text":"Nu apare nici o explicație."}`, []string{"nicio", "RO-GRA-084", "nici o"}, nil},
 			{`{"text":"Bună dimineața!"}`, []string{"grup atestat", "bună-dimineața", "pagini_doom3"}, []string{"RO-GRA-082"}},
 			{`{"text":"Am luat caietul său sau cartea."}`, nil, []string{"indicii"}},
+			{`{"text":"Îmi place casa, iar el își vede de drum și îți scrie."}`, nil, []string{"indicii"}},
 			{`{"text":"Doi prim miniștri."}`, []string{"prim-miniștri", "prim-ministru"}, nil},
 			{`{"text":"Vine,apoi pleacă."}`, []string{"RO-TIP-068", "sectiuni_doom3"}, nil},
 			{`{"text":"A venit din nou.","atentie":["venit"]}`, []string{"venit", "functii"}, nil},

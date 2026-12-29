@@ -217,7 +217,7 @@ func TestParagrafRealCorect(t *testing.T) {
 		if err != nil {
 			t.Skip("fără director acasă")
 		}
-		cale = filepath.Join(acasa, ".local", "share", "romana", "dex.sqlite")
+		cale = filepath.Join(acasa, ".local", "share", "romana", dex.NumeBaza())
 	}
 	if _, err := os.Stat(cale); err != nil {
 		t.Skipf("fără baza reală (%s)", cale)

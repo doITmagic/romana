@@ -11,6 +11,9 @@ jobs:
         with:
           go-version-file: go.mod
       - run: go test ./...
+      - name: go test (v2, modul separat)
+        working-directory: v2
+        run: go vet ./... && go test ./...
       - run: go run ./tools/paza/cmd .
       - run: |
           if [ -d skills/romana ]; then go run ./tools/validare/cmd; fi

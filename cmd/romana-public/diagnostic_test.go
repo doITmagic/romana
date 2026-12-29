@@ -10,6 +10,8 @@ func TestDiagnosticLexical(t *testing.T) {
 		{"cauta_cuvant", `{"cuvant":"nume privat"}`, `{"result":{"structuredContent":{"leme":[{"forma":"nume privat"}]}}}`, "ok", ""},
 		{"cauta_dex", `{"cuvant":"abcdef"}`, `{"result":{"structuredContent":{"definitii":[]}}}`, "fara_rezultate", ""},
 		{"verifica_text", `{"text":"casă"}`, `{"result":{"structuredContent":{"limite":"test"}}}`, "ok", ""},
+		{"analizeaza_grafia", `{"text":"casă"}`, `{"result":{"structuredContent":{"cuvinte":1,"reguli":{"RO-TIP-068":{"titlu":"test"}},"limite":"test"}}}`, "ok", ""},
+		{"analizeaza_grafia", `{}`, `{"result":{"isError":true}}`, "eroare", ""},
 		{"verifica_text", `{}`, `{"result":{"isError":true}}`, "eroare", ""},
 		{"cauta_regula", `{}`, `{"error":{"code":-32602}}`, "eroare", ""},
 		{"cauta_dex", `{"cuvant":[]}`, `{"result":{"isError":true}}`, "eroare", ""},
